@@ -13,7 +13,10 @@ from ..radar.radar import RadarElevationBearingRangeRate, RadarBearingRange, \
 from ...platform import FixedPlatform
 from ...types.groundtruth import GroundTruthPath, GroundTruthState
 from ..base import PlatformMountable
-from ..sensor import Sensor, SensorSuite, SimpleSensor, Generic2DSensor, Generic3DSensor
+from ..sensor import Sensor, SensorSuite, SimpleSensor, Generic2DSensor, Generic3DSensor, \
+    ProbabilityOfDetectionSensor
+from ..detection_probability import ConstantDetectionProbability, \
+    ExponentialDecayDetectionProbability
 from ...types.array import StateVector, CovarianceMatrix
 from ...types.state import State
 from ...tests.seeding import check_seeding
@@ -366,3 +369,32 @@ def test_generic_sensor_3d_velocity(measurement_model_class):
     else:
         assert measurement_model.mapping == (0, 2, 4)
         assert measurement_model.velocity_mapping == (1, 3, 5)
+
+
+@pytest.mark.parametrize("detection_probability_model", (
+        [ConstantDetectionProbability(p_d=0.5)],
+        [ExponentialDecayDetectionProbability(decay_rate=10)],
+        [ConstantDetectionProbability(p_d=0.5),
+         ExponentialDecayDetectionProbability(decay_rate=10)],
+        []))
+def test_probability_detection_sensor(detection_probability_model):
+    state = State([10, 0])
+    sensor_kwargs = dict(measurement_model_class=CartesianToBearingRange,
+                         ndim_state=2,
+                         position_mapping=(0, 1),
+                         noise_covar=np.diag([1, 1]))
+    if detection_probability_model:
+        sensor_kwargs["detection_probability_models"] = detection_probability_model
+    sensor = ProbabilityOfDetectionSensor(**sensor_kwargs)
+    p_d = 1
+    for model in detection_probability_model:
+        p_d *= model(state, sensor.create_measurement_model(check_visibility=True))
+
+    for i in range(10):
+        random_state = np.random.RandomState(seed=i)
+        random_state_2 = np.random.RandomState(seed=i)
+        dets = sensor.measure({state}, noise=False, random_state=random_state)
+        if random_state_2.random() > p_d:
+            assert not dets
+        else:
+            assert dets

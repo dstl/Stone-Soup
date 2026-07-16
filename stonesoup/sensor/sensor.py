@@ -14,6 +14,7 @@ import numpy as np
 from .base import PlatformMountable
 from .action.dwell_action import StationaryDwellActionsGenerator
 from .action.tilt_action import TiltActionsGenerator
+from .detection_probability import DetectionProbability
 from ..base import Property
 from ..models.clutter.clutter import ClutterModel
 from ..random import RandomMixIn, make_random_state
@@ -595,6 +596,80 @@ class VisibilityInformed2DSensor(Generic2DSensor):
                                                          beta <= 1))
 
         return intersections
+
+
+class ProbabilityOfDetectionSensor(Generic2DSensor):
+    detection_probability_models: Sequence[DetectionProbability] = Property(
+        default_factory=list,
+        doc="A :class:`.DetectionProbability` used to determine the probability of making a "
+            "detection of a given target"
+    )
+
+    def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
+                random_state=None, **kwargs) -> set[TrueDetection]:
+        if self.timestamp is None:
+            try:
+                self.timestamp = next(iter(ground_truths)).timestamp
+            except StopIteration:
+                return OrderedSet()
+
+        measurement_model = self.measurement_model
+        p_d_measurement_model = self.create_measurement_model(check_visibility=True)
+
+        detectable_ground_truths = [truth for truth in ground_truths
+                                    if self.is_detectable(truth, measurement_model)]
+        random_state = self._get_random_state(random_state)
+
+        if noise is True:
+            if len(detectable_ground_truths) > 1:
+                noise_vectors_iter = iter(measurement_model.rvs(len(detectable_ground_truths),
+                                                                random_state=random_state,
+                                                                **kwargs))
+            else:
+                noise_vectors_iter = iter([measurement_model.rvs(random_state=random_state,
+                                                                 **kwargs)])
+
+        detections = OrderedSet()
+        for truth in detectable_ground_truths:
+            p_d = 1
+            for detection_probability_model in self.detection_probability_models:
+                p_d *= detection_probability_model(truth, measurement_model=p_d_measurement_model,
+                                                   **kwargs)
+                if p_d == 0:
+                    break
+
+            if random_state.random() > p_d:
+                continue
+
+            measurement_vector = measurement_model.function(truth, noise=False, **kwargs)
+
+            if noise is True:
+                measurement_noise = next(noise_vectors_iter)
+            else:
+                measurement_noise = noise
+
+            # Add in measurement noise to the measurement vector
+            measurement_vector += measurement_noise
+
+            detection = TrueDetection(measurement_vector,
+                                      measurement_model=measurement_model,
+                                      timestamp=truth.timestamp,
+                                      groundtruth_path=truth)
+            detections.add(detection)
+
+        # Generate clutter at this time step
+        if self.clutter_model is not None:
+            clutter = self.clutter_model.function(ground_truths)
+            detectable_clutter = [cltr for cltr in clutter
+                                  if self.is_detectable(cltr, measurement_model)]
+            for clutter in detectable_clutter:
+                measurement_vector = measurement_model.function(clutter)
+                detection = Clutter(state_vector=measurement_vector,
+                                    timestamp=clutter.timestamp,
+                                    measurement_model=measurement_model)
+                detections.add(detection)
+
+        return detections
 
 
 class Generic3DSensor(Generic2DSensor):
