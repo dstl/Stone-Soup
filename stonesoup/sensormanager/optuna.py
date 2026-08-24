@@ -110,7 +110,7 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
         def optimise_func(trial):
             config = config_from_trial(trial)
 
-            return -self.reward_function(config, tracks, timestamp, **random_kwargs)
+            return -self.reward_function(config, tracks, timestamp, **kwargs, **random_kwargs)
 
         # Optuna samplers require an integer seed
         sampler_seed = int(rng.choice(2**31 - 1))
