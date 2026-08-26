@@ -44,7 +44,7 @@ import numpy as np
 import ruamel.yaml
 from ruamel.yaml.constructor import ConstructorError
 
-from ..base import Base, Property
+from ..base import Base, Property, BaseMeta
 from ..random import random_state_from_dict, random_state_to_dict
 from ..types.angle import Angle
 from ..types.array import Matrix, StateVector
@@ -52,6 +52,7 @@ from ..types.numeric import Probability
 from ..types.orderedset import OrderedSet
 from ..sensor.sensor import Sensor
 from ..types.state import ParticleState
+
 
 __all__ = ['YAML']
 typ = 'stonesoup'
@@ -106,6 +107,9 @@ def init_typ(yaml):
     # Declarative classes
     yaml.representer.add_multi_representer(Base, declarative_to_yaml)
     yaml.constructor.add_multi_constructor('!stonesoup.', declarative_from_yaml)
+
+    yaml.representer.add_representer(BaseMeta, basemeta_to_yaml)
+    yaml.constructor.add_constructor("!class", basemeta_from_yaml)
 
 
 class YAML(ruamel.yaml.YAML):
@@ -344,3 +348,16 @@ def set_from_yaml(constructor, node):
     """Convert YAML set to OrderedSet, keeping the order in the file"""
     return OrderedSet(constructor.construct_object(key_node, deep=True)
                       for key_node, _ in node.value)
+
+
+def basemeta_to_yaml(representer, node):
+    return representer.represent_scalar(
+        "!class", f"{node.__module__}.{node.__qualname__}"
+    )
+
+
+def basemeta_from_yaml(constructor, node):
+    path = constructor.construct_scalar(node)
+    module_name, class_name = path.rsplit(".", 1)
+    module = import_module(module_name)
+    return getattr(module, class_name)
