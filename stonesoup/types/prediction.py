@@ -14,6 +14,13 @@ from ..models.transition.base import TransitionModel
 from ..types.state import CreatableFromState, CompositeState, PointMassState
 
 
+def _weaken_prior(prediction):
+    """Replace a prediction's `prior` with a weak reference."""
+    prior = getattr(prediction, 'prior', None)
+    if prior is not None:
+        prediction.prior = weakref.ref(prior)
+
+
 def _weaken_parent(state):
     """Replace a particle state's `parent` with a weak reference.
 
@@ -35,16 +42,22 @@ class Prediction(Type, CreatableFromState):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if hasattr(self.prior, 'hypothesis'):
-            if hasattr(self.prior.hypothesis, 'prediction'):
-                prior_prediction = self.prior.hypothesis.prediction
-                prior_prediction_prior = getattr(prior_prediction, 'prior', None)
-                if prior_prediction_prior is not None:
-                    # Create weakref to avoid using significant memory
-                    prior_prediction.prior = weakref.ref(prior_prediction_prior)
-                _weaken_parent(prior_prediction)
-            # A particle measurement prediction copies its parent from the prediction
-            _weaken_parent(getattr(self.prior.hypothesis, 'measurement_prediction', None))
+        # Older states are only kept alive weakly, to avoid using significant memory
+        if isinstance(self.prior, Prediction):
+            # Consecutive predictions with no update in between
+            _weaken_prior(self.prior)
+            _weaken_parent(self.prior)
+        hypothesis = getattr(self.prior, 'hypothesis', None)
+        if hypothesis is not None:
+            # A MultipleHypothesis (e.g. from mixture trackers) holds its predictions in
+            # single_hypotheses
+            single_hypotheses = getattr(hypothesis, 'single_hypotheses', None) or [hypothesis]
+            for single_hypothesis in single_hypotheses:
+                prediction = getattr(single_hypothesis, 'prediction', None)
+                _weaken_prior(prediction)
+                _weaken_parent(prediction)
+                # A particle measurement prediction copies its parent from the prediction
+                _weaken_parent(getattr(single_hypothesis, 'measurement_prediction', None))
 
     @prior.getter
     def prior(self):

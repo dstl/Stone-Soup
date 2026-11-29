@@ -6,6 +6,7 @@ import pytest
 from scipy.stats import multivariate_normal
 
 from ..hypothesis import SingleHypothesis
+from ..multihypothesis import MultipleHypothesis
 from ..prediction import (
     Prediction, MeasurementPrediction,
     StatePrediction, StateMeasurementPrediction,
@@ -17,9 +18,9 @@ from ..prediction import (
     ASDGaussianStatePrediction, ASDGaussianMeasurementPrediction, KernelParticleStatePrediction)
 from ..state import (
     State, GaussianState, SqrtGaussianState, TaggedWeightedGaussianState, ParticleState)
-from ..detection import Detection
+from ..detection import Detection, MissedDetection
 from ..track import Track
-from ..update import StateUpdate, ParticleStateUpdate
+from ..update import StateUpdate, ParticleStateUpdate, GaussianStateUpdate
 from ..array import StateVectors
 
 
@@ -338,5 +339,40 @@ def test_particle_prediction_parent_weakref():
     assert prediction1.parent is None
     assert measurement_prediction1.parent is None
     assert prediction2.parent is update1
+
+    pickle.dumps(prediction2)
+
+
+def test_prediction_prior_weakref_multiple_hypothesis():
+    prior = GaussianState([[1]], [[1]])
+    prediction1 = GaussianStatePrediction([[2]], [[1]], prior=prior)
+    hypothesis = MultipleHypothesis([
+        SingleHypothesis(prediction1, Detection([[2]])),
+        SingleHypothesis(prediction1, MissedDetection()),
+    ])
+    update1 = GaussianStateUpdate([[2]], [[1]], hypothesis=hypothesis)
+    prediction2 = GaussianStatePrediction([[3]], [[1]], prior=update1)
+
+    assert prediction1.prior is prior
+
+    del prior  # Once prediction2 exists, prediction1 should hold its prior only weakly
+
+    assert prediction1.prior is None
+    assert prediction2.prior is update1
+
+    pickle.dumps(prediction2)
+
+
+def test_prediction_prior_weakref_prediction_as_prior():
+    prior = GaussianState([[1]], [[1]])
+    prediction1 = GaussianStatePrediction([[2]], [[1]], prior=prior)
+    prediction2 = GaussianStatePrediction([[3]], [[1]], prior=prediction1)
+
+    assert prediction1.prior is prior
+
+    del prior  # Once prediction2 exists, prediction1 should hold its prior only weakly
+
+    assert prediction1.prior is None
+    assert prediction2.prior is prediction1
 
     pickle.dumps(prediction2)
