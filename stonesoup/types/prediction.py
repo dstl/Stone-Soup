@@ -14,6 +14,17 @@ from ..models.transition.base import TransitionModel
 from ..types.state import CreatableFromState, CompositeState, PointMassState
 
 
+def _weaken_parent(state):
+    """Replace a particle state's `parent` with a weak reference.
+
+    Particle predictions and measurement predictions hold the previous update as
+    `parent`, so without this a track keeps its whole history in memory.
+    """
+    parent = getattr(state, 'parent', None)
+    if parent is not None:
+        state.parent = weakref.ref(parent)
+
+
 class Prediction(Type, CreatableFromState):
     """ Prediction type
 
@@ -26,10 +37,14 @@ class Prediction(Type, CreatableFromState):
         super().__init__(*args, **kwargs)
         if hasattr(self.prior, 'hypothesis'):
             if hasattr(self.prior.hypothesis, 'prediction'):
-                prior_prediction_prior = getattr(self.prior.hypothesis.prediction, 'prior', None)
+                prior_prediction = self.prior.hypothesis.prediction
+                prior_prediction_prior = getattr(prior_prediction, 'prior', None)
                 if prior_prediction_prior is not None:
                     # Create weakref to avoid using significant memory
-                    self.prior.hypothesis.prediction.prior = weakref.ref(prior_prediction_prior)
+                    prior_prediction.prior = weakref.ref(prior_prediction_prior)
+                _weaken_parent(prior_prediction)
+            # A particle measurement prediction copies its parent from the prediction
+            _weaken_parent(getattr(self.prior.hypothesis, 'measurement_prediction', None))
 
     @prior.getter
     def prior(self):

@@ -17,8 +17,9 @@ from ..prediction import (
     ASDGaussianStatePrediction, ASDGaussianMeasurementPrediction, KernelParticleStatePrediction)
 from ..state import (
     State, GaussianState, SqrtGaussianState, TaggedWeightedGaussianState, ParticleState)
+from ..detection import Detection
 from ..track import Track
-from ..update import StateUpdate
+from ..update import StateUpdate, ParticleStateUpdate
 from ..array import StateVectors
 
 
@@ -310,3 +311,32 @@ def test_kernel_particle_state_prediction():
     assert np.array_equal(weights, prediction.weight)
     assert np.array_equal(np.diag(weights), prediction.kernel_covar)
     assert timestamp == prediction.timestamp
+
+
+def test_particle_prediction_parent_weakref():
+    weight = np.full((3, ), 1/3)
+    prior = ParticleState([[1, 2, 3]], weight=weight)
+    prediction1 = ParticleStatePrediction(
+        [[2, 3, 1]], weight=weight, prior=prior, parent=prior)
+    # As ParticleUpdater.predict_measurement does, the parent is copied from the prediction
+    measurement_prediction1 = MeasurementPrediction.from_state(prediction1)
+    update1 = ParticleStateUpdate(
+        [[2, 3, 1]], weight=weight,
+        hypothesis=SingleHypothesis(
+            prediction1, Detection([[2]]), measurement_prediction=measurement_prediction1))
+    prediction2 = ParticleStatePrediction(
+        [[3, 1, 2]], weight=weight, prior=update1, parent=update1)
+
+    assert isinstance(measurement_prediction1, ParticleMeasurementPrediction)
+    assert prediction1.prior is prior
+    assert prediction1.parent is prior
+    assert measurement_prediction1.parent is prior
+
+    del prior  # Once prediction2 exists, the older states should hold prior only weakly
+
+    assert prediction1.prior is None
+    assert prediction1.parent is None
+    assert measurement_prediction1.parent is None
+    assert prediction2.parent is update1
+
+    pickle.dumps(prediction2)
