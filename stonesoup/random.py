@@ -45,7 +45,8 @@ import numpy as np
 
 from .base import Base, Property
 
-__all__ = ['SeedType', 'make_random_state', 'resolve_random_state', 'RandomMixIn']
+__all__ = ['SeedType', 'make_random_state', 'resolve_random_state', 'RandomMixIn',
+           'random_state_to_dict', 'random_state_from_dict']
 
 #: Types which can be used as a seed, or ``random_state`` argument.
 SeedType = Union[int, np.random.RandomState, np.random.Generator]
@@ -128,3 +129,70 @@ class RandomMixIn(Base):
         """Return random state to use: `random_state` if not `None`, otherwise the component's
         own, otherwise NumPy's global random state (see :func:`resolve_random_state`)."""
         return resolve_random_state(random_state, self.random_state)
+
+
+def random_state_to_dict(random_state: Union[np.random.RandomState, np.random.Generator]) -> dict:
+    """Return the full state of a random state, as a dictionary (e.g. for serialisation).
+
+    Parameters
+    ----------
+    random_state : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`
+        Random state.
+
+    Returns
+    -------
+    : dict
+        State, as :meth:`numpy.random.RandomState.get_state` (with ``legacy=False``) for a
+        :class:`~numpy.random.RandomState`, or :attr:`numpy.random.BitGenerator.state` for a
+        :class:`~numpy.random.Generator`.
+
+    See Also
+    --------
+    random_state_from_dict
+    """
+    if isinstance(random_state, np.random.RandomState):
+        return random_state.get_state(legacy=False)
+    elif isinstance(random_state, np.random.Generator):
+        return random_state.bit_generator.state
+    raise TypeError(f"Unsupported random state type {type(random_state).__name__!r}")
+
+
+def _cast_like(value, template):
+    """Cast value to match the types in template (e.g. array dtypes lost in serialisation)."""
+    if isinstance(template, dict):
+        return {key: _cast_like(item, template.get(key)) for key, item in value.items()}
+    elif isinstance(template, np.ndarray):
+        return np.asarray(value, dtype=template.dtype)
+    return value
+
+
+def random_state_from_dict(class_: type, state: dict
+                           ) -> Union[np.random.RandomState, np.random.Generator]:
+    """Create a random state from its state dictionary (e.g. from deserialisation).
+
+    Parameters
+    ----------
+    class_ : type
+        Either :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`.
+    state : dict
+        State, as returned by :func:`random_state_to_dict`.
+
+    Returns
+    -------
+    : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`
+        Random state.
+    """
+    bit_generator_class = getattr(np.random, state['bit_generator'], None)
+    if not (isinstance(bit_generator_class, type)
+            and issubclass(bit_generator_class, np.random.BitGenerator)):
+        raise ValueError(f"Unknown bit generator {state['bit_generator']!r}")
+    bit_generator = bit_generator_class()
+    state = _cast_like(state, bit_generator.state)
+    if class_ is np.random.RandomState:
+        random_state = np.random.RandomState(bit_generator)
+        random_state.set_state(state)
+        return random_state
+    elif class_ is np.random.Generator:
+        bit_generator.state = state
+        return np.random.Generator(bit_generator)
+    raise TypeError(f"Unsupported random state type {class_.__name__!r}")

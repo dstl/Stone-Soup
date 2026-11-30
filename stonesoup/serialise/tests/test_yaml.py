@@ -5,6 +5,7 @@ import pytest
 from ruamel.yaml.constructor import ConstructorError
 
 from ...tests.conftest import _TestBase
+from ...tests.test_random import RandomComponent
 from ...sensor.sensor import Sensor
 from .. import YAML
 from ...base import Property
@@ -323,3 +324,51 @@ def test_dump_all(tmpdir, serialised_file):
 
         for read_document, document in zip(read_documents, documents):
             assert read_document == document
+
+
+RANDOM_STATES = [
+    lambda: np.random.RandomState(1),
+    lambda: np.random.RandomState(np.random.PCG64(1)),
+    lambda: np.random.default_rng(1),
+    lambda: np.random.Generator(np.random.MT19937(1)),
+    lambda: np.random.Generator(np.random.Philox(1)),
+    lambda: np.random.Generator(np.random.SFC64(1)),
+]
+RANDOM_STATE_IDS = ['RandomState', 'RandomState-PCG64', 'Generator', 'Generator-MT19937',
+                    'Generator-Philox', 'Generator-SFC64']
+
+
+@pytest.mark.parametrize('random_state_factory', RANDOM_STATES, ids=RANDOM_STATE_IDS)
+def test_random_state(serialised_file, random_state_factory):
+    random_state = random_state_factory()
+    random_state.standard_normal(3)  # Advance state (and leave cached Gaussian for legacy)
+
+    new_random_state = serialised_file.load(serialised_file.dumps(random_state))
+    assert type(new_random_state) is type(random_state)
+    # Continues from same state
+    assert np.array_equal(new_random_state.standard_normal(5), random_state.standard_normal(5))
+
+
+def test_random_state_shared(serialised_file):
+    generator = np.random.default_rng(1)
+    new_data = serialised_file.load(serialised_file.dumps([generator, generator]))
+    assert new_data[0] is new_data[1]
+
+
+def test_random_state_bad_bit_generator(serialised_file):
+    with pytest.raises(ValueError, match="Unknown bit generator"):
+        serialised_file.load("!numpy.random.Generator\nbit_generator: RandomState\nstate: {}")
+
+
+def test_seeded_component(serialised_file):
+    component = RandomComponent(1., seed=np.random.default_rng(1))
+    component.sample()
+    new_component = serialised_file.load(serialised_file.dumps(component))
+    assert new_component.random_state is new_component.seed
+    assert np.array_equal(new_component.sample(), component.sample())
+
+    # Integer seeds are stored as is, so restart
+    component = RandomComponent(1., seed=2)
+    first_sample = component.sample()
+    new_component = serialised_file.load(serialised_file.dumps(component))
+    assert np.array_equal(new_component.sample(), first_sample)
