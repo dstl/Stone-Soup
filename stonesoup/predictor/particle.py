@@ -15,7 +15,7 @@ from ..base import Property
 from ..models.transition import TransitionModel
 from ..proposal.base import Proposal
 from ..proposal.simple import DynamicsProposal
-from ..random import resolve_random_state
+from ..random import RandomMixIn, resolve_random_state
 from ..sampler.particle import ParticleSampler
 from ..types.numeric import Probability
 from ..types.prediction import Prediction
@@ -124,7 +124,7 @@ class ParticleFlowKalmanPredictor(ParticlePredictor):
                                      prior=prior)
 
 
-class MultiModelPredictor(Predictor):
+class MultiModelPredictor(RandomMixIn, Predictor):
     """MultiModelPredictor class
 
     An implementation of a Particle Filter predictor utilising multiple models.
@@ -149,7 +149,7 @@ class MultiModelPredictor(Predictor):
         return np.cumsum(self.transition_matrix, axis=1)
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, **kwargs):
+    def predict(self, prior, timestamp=None, random_state=None, **kwargs):
         """Particle Filter prediction step
 
         Parameters
@@ -159,6 +159,11 @@ class MultiModelPredictor(Predictor):
         timestamp: :class:`datetime.datetime`, optional
             A timestamp signifying when the prediction is performed
             (the default is `None`)
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for model switching, and passed to the transition models. Default
+            `None`, where the predictor's own random state is used for model switching (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         : :class:`~.ParticleStatePrediction`
@@ -172,6 +177,10 @@ class MultiModelPredictor(Predictor):
             dynamic_model=copy.copy(prior.dynamic_model),
             timestamp=timestamp)
 
+        rng = self._get_random_state(random_state)
+        if random_state is not None:
+            kwargs['random_state'] = rng
+
         for model_index, transition_model in enumerate(self.transition_models):
             # Change the value of the dynamic value randomly according to the defined
             # transition matrix
@@ -181,7 +190,7 @@ class MultiModelPredictor(Predictor):
                 continue
             new_dynamic_models = np.searchsorted(
                 self.probabilities[model_index],
-                np.random.random(size=current_model_count))
+                rng.random(size=current_model_count))
 
             new_state_vector = self.apply_model(
                 prior[current_model_indices], transition_model, timestamp,
@@ -218,7 +227,7 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
     """
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, **kwargs):
+    def predict(self, prior, timestamp=None, random_state=None, **kwargs):
         """Particle Filter prediction step
 
         Parameters
@@ -228,6 +237,11 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
         timestamp: :class:`datetime.datetime`, optional
             A timestamp signifying when the prediction is performed
             (the default is `None`)
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for model switching, and passed to the transition models. Default
+            `None`, where the predictor's own random state is used for model switching (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         : :class:`~.ParticleStatePrediction`
@@ -240,10 +254,14 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
             parent=prior,
             timestamp=timestamp)
 
+        rng = self._get_random_state(random_state)
+        if random_state is not None:
+            kwargs['random_state'] = rng
+
         # Change the value of the dynamic value randomly according to the
         # matrix
         new_dynamic_models = np.argmax(
-            prior.model_probabilities.astype(float).cumsum(0) > np.random.rand(len(prior)),
+            prior.model_probabilities.astype(float).cumsum(0) > rng.random(len(prior)),
             axis=0)
 
         for model_index, transition_model in enumerate(self.transition_models):

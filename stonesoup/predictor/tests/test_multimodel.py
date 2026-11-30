@@ -4,9 +4,10 @@ import numpy as np
 
 from ...models.transition.linear import (
     ConstantVelocity, CombinedLinearGaussianTransitionModel, ConstantAcceleration)
-from ...predictor.particle import MultiModelPredictor
+from ...predictor.particle import MultiModelPredictor, RaoBlackwellisedMultiModelPredictor
 from ...types.array import StateVectors
-from ...types.state import MultiModelParticleState
+from ...types.state import MultiModelParticleState, RaoBlackwellisedParticleState
+from ...tests.seeding import check_seeding
 
 
 def test_multi_model():
@@ -90,3 +91,44 @@ def test_multi_model():
     assert prediction.timestamp == new_timestamp
     assert np.all([prediction.particles[i].weight == 1/10 for i in range(9)])
     assert len(dynamic_model_proportions) == len(transition)
+
+
+def _seeding_models():
+    # Models seeded, so only predictor's own random state is otherwise used
+    return [CombinedLinearGaussianTransitionModel(
+                (ConstantVelocity(0.1), ConstantVelocity(0.1)), seed=10),
+            CombinedLinearGaussianTransitionModel(
+                (ConstantVelocity(1), ConstantVelocity(1)), seed=11)]
+
+
+def test_multi_model_seeding():
+    timestamp = datetime.datetime(2026, 1, 1)
+    nparts = 50
+    prior = MultiModelParticleState(
+        StateVectors(np.zeros((4, nparts))), weight=np.full(nparts, 1 / nparts),
+        dynamic_model=np.tile([0, 1], nparts // 2), timestamp=timestamp)
+
+    check_seeding(
+        lambda seed: MultiModelPredictor(
+            transition_models=_seeding_models(), transition_matrix=[[0.5, 0.5], [0.5, 0.5]],
+            model_mappings=[[0, 1, 2, 3], [0, 1, 2, 3]], seed=seed),
+        lambda predictor, random_state: (
+            lambda prediction: [prediction.state_vector, prediction.dynamic_model])(
+                predictor.predict(prior, timestamp + datetime.timedelta(seconds=1),
+                                  random_state=random_state)))
+
+
+def test_rao_blackwellised_multi_model_seeding():
+    timestamp = datetime.datetime(2026, 1, 1)
+    nparts = 50
+    prior = RaoBlackwellisedParticleState(
+        StateVectors(np.zeros((4, nparts))), weight=np.full(nparts, 1 / nparts),
+        model_probabilities=np.full((2, nparts), 0.5), timestamp=timestamp)
+
+    check_seeding(
+        lambda seed: RaoBlackwellisedMultiModelPredictor(
+            transition_models=_seeding_models(), transition_matrix=[[0.5, 0.5], [0.5, 0.5]],
+            model_mappings=[[0, 1, 2, 3], [0, 1, 2, 3]], seed=seed),
+        lambda predictor, random_state: predictor.predict(
+            prior, timestamp + datetime.timedelta(seconds=1),
+            random_state=random_state).state_vector)
