@@ -1,8 +1,9 @@
 import copy
 import numpy as np
 from collections.abc import Callable, Sequence
+from typing import Optional
 
-from scipy.stats import multivariate_normal, uniform
+from scipy.stats import multivariate_normal, norm, uniform
 
 from .base import Regulariser
 from ..base import Property
@@ -44,6 +45,11 @@ class MCMCRegulariser(Regulariser):
             "of the unconstrained particles and should accept a :class:`~.ParticleState` "
             "object and return an array-like object of logical indices. "
     )
+    seed: Optional[int] = Property(default=None, doc="Seed for random number generation")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.random_state = np.random.RandomState(self.seed) if self.seed is not None else None
 
     def _transition_prior(self, prior, posterior, **kwargs):
         hypothesis = posterior.hypothesis[0] if isinstance(posterior.hypothesis, Sequence) \
@@ -60,7 +66,7 @@ class MCMCRegulariser(Regulariser):
         else:
             return prior
 
-    def regularise(self, prior, posterior, **kwargs):
+    def regularise(self, prior, posterior, random_state=None, **kwargs):
         """Regularise the particles
 
         Parameters
@@ -69,6 +75,10 @@ class MCMCRegulariser(Regulariser):
             prior particle distribution.
         posterior : :class:`~.ParticleState` type
             posterior particle distribution.
+        random_state : :class:`numpy.random.RandomState`, optional
+            Random state used for the particle moves and acceptance step. Defaults to the
+            regulariser's own random state if :attr:`seed` is set, otherwise numpy's global
+            random state.
 
         Returns
         -------
@@ -87,6 +97,7 @@ class MCMCRegulariser(Regulariser):
         detections = {hypothesis.measurement for hypothesis in hypotheses if hypothesis}
 
         if detections:
+            random_state = random_state if random_state is not None else self.random_state
             ndim = prior.state_vector.shape[0]
             nparticles = len(posterior)
 
@@ -98,8 +109,9 @@ class MCMCRegulariser(Regulariser):
 
             # move particles
             moved_particles = copy.copy(posterior)
+            noise = norm.rvs(size=(ndim, nparticles), random_state=random_state)
             moved_particles.state_vector = moved_particles.state_vector + \
-                hopt * cholesky_eps(covar_est, lower=True) @ np.random.randn(ndim, nparticles)
+                hopt * cholesky_eps(covar_est, lower=True) @ noise
 
             # Apply constraints if defined
             if self.constraint_func is not None:
@@ -134,7 +146,7 @@ class MCMCRegulariser(Regulariser):
 
             # All 'jittered' particles that are above the alpha threshold are kept, the rest are
             # rejected and the original posterior used
-            selector = uniform.rvs(size=nparticles)
+            selector = uniform.rvs(size=nparticles, random_state=random_state)
             index = alpha > selector
 
             posterior = copy.copy(posterior)

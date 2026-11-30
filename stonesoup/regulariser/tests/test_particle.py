@@ -134,12 +134,12 @@ def test_regulariser(transition_model, model_flag, constraint_func):
 def test_regulariser_move_covariance():
     # Moves should be drawn from a Gaussian kernel with covariance hopt^2 times the (correlated)
     # posterior covariance
-    np.random.seed(1)
+    rng = np.random.default_rng(1)
     timestamp = datetime.datetime.now()
     nparticles = 20000
     covar = np.array([[4., 3.], [3., 4.]])
     particles = ParticleState(
-        StateVectors(np.random.multivariate_normal([0., 0.], covar, size=nparticles).T),
+        StateVectors(rng.multivariate_normal([0., 0.], covar, size=nparticles).T),
         weight=np.full(nparticles, 1/nparticles), timestamp=timestamp)
 
     prediction = ParticleStatePrediction(particles.state_vector, weight=particles.weight,
@@ -158,11 +158,38 @@ def test_regulariser_move_covariance():
         moved['state_vector'] = np.array(particles.state_vector)
         return np.zeros(nparticles, dtype=bool)
 
-    MCMCRegulariser(constraint_func=capture_moves).regularise(particles, state_update)
+    MCMCRegulariser(constraint_func=capture_moves, seed=2).regularise(particles, state_update)
 
     hopt = (4/(2+2))**(1/(2+4))*nparticles**(-1/(2+4))
     moves = moved['state_vector'] - np.asarray(particles.state_vector)
     assert np.allclose(np.cov(moves) / hopt**2, state_update.covar, rtol=0.05, atol=0.1)
+
+
+def test_regulariser_seed():
+    timestamp = datetime.datetime.now()
+    nparticles = 100
+    rng = np.random.default_rng(1)
+    particles = ParticleState(
+        StateVectors(rng.multivariate_normal([0., 0.], np.eye(2), size=nparticles).T),
+        weight=np.full(nparticles, 1/nparticles), timestamp=timestamp)
+    prediction = ParticleStatePrediction(particles.state_vector, weight=particles.weight,
+                                         timestamp=timestamp, transition_model=None)
+    measurement_model = LinearGaussian(ndim_state=2, mapping=(0, 1), noise_covar=np.eye(2))
+    measurement = Detection(state_vector=np.array([[0.], [0.]]),
+                            timestamp=timestamp, measurement_model=measurement_model)
+    state_update = Update.from_state(
+        state=prediction,
+        hypothesis=SingleHypothesis(prediction=prediction, measurement=measurement))
+
+    def regularise(seed, random_state=None):
+        return MCMCRegulariser(seed=seed).regularise(
+            particles, state_update, random_state=random_state).state_vector
+
+    # Same seed gives same result; different seed differs
+    assert np.array_equal(regularise(1), regularise(1))
+    assert not np.array_equal(regularise(1), regularise(2))
+    # random_state argument takes precedence over seed
+    assert np.array_equal(regularise(2, np.random.RandomState(1)), regularise(1))
 
 
 def test_no_measurement():
