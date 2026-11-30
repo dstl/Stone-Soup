@@ -98,6 +98,12 @@ class Property:
     flag. Such properties can be written only once (when the parent object is
     instantiated). Any subsequent write raises an ``AttributeError``
 
+    A property can be specified as keyword only using the (optional) ``keyword_only`` flag.
+    Such properties are placed after all other properties (including those added by
+    subclasses), and can't be given as positional arguments. This allows properties to be added
+    to a class without changing the position of existing arguments, of the class or its
+    subclasses.
+
     Property also can be used in similar way to Python standard `property`
     using `getter`, `setter` and `deleter` decorators.
 
@@ -120,6 +126,8 @@ class Property:
     allow_none_with_factory : bool, optional
         If `True`, then default_factory will be called only if value isn't specified,
         else will also be called when value is `None`.
+    keyword_only : bool, optional
+        If `True`, then property is keyword only, and placed after all other properties.
 
     Attributes
     ----------
@@ -129,6 +137,7 @@ class Property:
     doc
     readonly
     allow_none_with_factory
+    keyword_only
     empty : :class:`inspect.Parameter.empty`
         Alias to :class:`inspect.Parameter.empty`
     """
@@ -136,7 +145,7 @@ class Property:
 
     def __init__(self, cls=None, *,
                  default=inspect.Parameter.empty, default_factory=inspect.Parameter.empty,
-                 doc=None, readonly=False, allow_none_with_factory=False):
+                 doc=None, readonly=False, allow_none_with_factory=False, keyword_only=False):
         self.cls = cls
         self.default = default
         self.default_factory = default_factory
@@ -154,6 +163,7 @@ class Property:
         self._getter = None
         self._deleter = None
         self.readonly = readonly
+        self.keyword_only = keyword_only
         self._clear_cached = set()
 
     def __get__(self, instance, owner):
@@ -384,6 +394,10 @@ class BaseMeta(ABCMeta):
             if properties[prop_name].default is not Property.empty \
                     or properties[prop_name].default_factory is not Property.empty:
                 properties.move_to_end(prop_name)
+        for prop_name in list(properties):
+            # Keyword only arguments must follow all others
+            if properties[prop_name].keyword_only:
+                properties.move_to_end(prop_name)
 
         if '__init__' not in namespace:
             # Must replace init so we don't overwrite parent class's
@@ -415,7 +429,8 @@ class BaseMeta(ABCMeta):
         """Validates custom init's arguments."""
         init_signature = inspect.signature(cls.__init__)
 
-        declared_names = list(cls._properties)
+        declared_names = [
+            name for name, property_ in cls._properties.items() if not property_.keyword_only]
         positional_names = [
             parameter.name
             for parameter in init_signature.parameters.values()
@@ -442,8 +457,16 @@ class BaseMeta(ABCMeta):
             for parameter in init_signature.parameters.values()
             if parameter.kind == parameter.KEYWORD_ONLY]
         if any(parameter.default is parameter.empty
-               for parameter in keyword_parameters):
+               for parameter in keyword_parameters
+               if parameter.name not in cls._properties):
             raise TypeError("new keyword arguments must have default value")
+
+        keyword_names = {parameter.name for parameter in keyword_parameters}
+        if not has_var_keyword and any(
+                property_.keyword_only and name not in keyword_names
+                for name, property_ in cls._properties.items()):
+            raise TypeError("init arguments don't match declared properties: "
+                            "missing keyword only argument (or **kwargs missing)")
 
     def _generate_signature(cls):
         """Generates __init__ signature with declared properties."""
@@ -451,7 +474,9 @@ class BaseMeta(ABCMeta):
         parameters = [next(iter(init_signature.parameters.values()))]  # 'self'
         parameters.extend(
             inspect.Parameter(
-                name, inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                name,
+                inspect.Parameter.KEYWORD_ONLY if property_.keyword_only
+                else inspect.Parameter.POSITIONAL_OR_KEYWORD,
                 default=(property_.default
                          if property_.default is not Property.empty
                          else property_.default_factory),
@@ -460,7 +485,7 @@ class BaseMeta(ABCMeta):
         parameters.extend(
             parameter
             for parameter in init_signature.parameters.values()
-            if parameter.kind == parameter.KEYWORD_ONLY)
+            if parameter.kind == parameter.KEYWORD_ONLY and parameter.name not in cls._properties)
         cls.__init__.__signature__ = init_signature.replace(
             parameters=parameters)
 
@@ -499,6 +524,8 @@ class Base(metaclass=BaseMeta):
                 name, prop = next(prop_iter)
             except StopIteration:
                 raise TypeError(f'{cls.__name__} had too many positional arguments') from None
+            if prop.keyword_only:
+                raise TypeError(f'{cls.__name__} had too many positional arguments')
             if name in kwargs:
                 raise TypeError(f'{cls.__name__} received multiple values for argument {name!r}')
             if prop.default_factory is not Property.empty and arg is prop.default:
