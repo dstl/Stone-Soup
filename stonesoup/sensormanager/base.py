@@ -1,4 +1,3 @@
-import random
 import itertools as it
 from abc import abstractmethod, ABC
 from collections.abc import Callable
@@ -7,6 +6,7 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..base import Base, Property
+from ..random import RandomMixIn
 
 if TYPE_CHECKING:
     from ..sensor.sensor import Sensor
@@ -76,16 +76,12 @@ class SensorManager(Base, ABC):
         raise NotImplementedError
 
 
-class RandomSensorManager(SensorManager):
+class RandomSensorManager(RandomMixIn, SensorManager):
     """As the name suggests, a sensor manager which returns a random choice of action or actions
     from the list available. Its practical purpose is to serve as a baseline to test against.
-
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-    def choose_actions(self, tracks, timestamp, nchoose=1, **kwargs):
+    def choose_actions(self, tracks, timestamp, nchoose=1, random_state=None, **kwargs):
         """Returns a randomly chosen [list of] action(s) from the action set for each sensor.
 
         Parameters
@@ -96,6 +92,9 @@ class RandomSensorManager(SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to choose actions. Default `None`, where the sensor manager's own
+            random state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -103,13 +102,15 @@ class RandomSensorManager(SensorManager):
             The pairs of :class:`~.Sensor`: [:class:`~.Action`] selected
         """
 
+        rng = self._get_random_state(random_state)
         configs = [dict() for _ in range(nchoose)]
         for config in configs:
             for actionable in self.actionables:
                 action_generators = actionable.actions(timestamp)
                 chosen_actions = []
                 for action_gen in action_generators:
-                    chosen_actions.append(random.choice(list(action_gen)))
+                    actions = list(action_gen)
+                    chosen_actions.append(actions[rng.choice(len(actions))])
                 config[actionable] = chosen_actions
 
         return configs

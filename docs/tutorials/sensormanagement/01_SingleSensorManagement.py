@@ -105,7 +105,6 @@
 # imports are required:
 
 import numpy as np
-import random
 from ordered_set import OrderedSet
 from datetime import datetime, timedelta
 
@@ -128,10 +127,9 @@ from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
 # ``time_max``.
 #
 # We can fix our random number generator to probe a particular example repeatedly. This can be
-# undone by commenting out the first two lines in the next cell.
+# undone by commenting out the first line in the next cell.
 
 np.random.seed(1990)
-random.seed(1990)
 
 # Generate transition model
 # i.e. fk(xk|xk-1)
@@ -283,8 +281,8 @@ tracksB = {Track([prior]) for prior in priors}
 #
 # The first sensor manager, :class:`~.RandomSensorManager`, randomly chooses action(s) for
 # the sensor to take to make an observation. To do this, the :meth:`choose_actions` function
-# uses :meth:`random.sample()` to draw a random sample from all possible directions the sensor
-# could point in at each time step.
+# draws a random sample from all possible directions the sensor could point in at each time
+# step.
 
 from stonesoup.sensormanager import RandomSensorManager
 

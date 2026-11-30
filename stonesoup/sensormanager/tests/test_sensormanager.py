@@ -887,3 +887,55 @@ def test_mcts_sensor_managers(predictor_obj, updater_obj, hypothesiser_obj, asso
                np.round(np.radians(sensor_rpm*36/6), decimals=4)
         assert np.round(difference_between_t2t3, decimals=4) <= \
                np.round(np.radians(sensor_rpm*36/6), decimals=4)
+
+
+def _seeding_sensor(time_start):
+    sensor = RadarRotatingBearingRange(
+        position_mapping=(0, 2), noise_covar=np.diag([np.radians(0.5) ** 2, 0.75 ** 2]),
+        position=np.array([[0], [0]]), ndim_state=4, rpm=60, fov_angle=np.radians(30),
+        dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+    sensor.timestamp = time_start
+    return sensor
+
+
+def _seeding_dwell_targets(sensor_manager, time_start, random_state):
+    from ...random import make_random_state
+    random_state = random_state if random_state is None else make_random_state(random_state)
+    targets = []
+    for step in range(1, 4):
+        timestamp = time_start + timedelta(seconds=step)
+        configs = sensor_manager.choose_actions(set(), timestamp, random_state=random_state)
+        for config in configs:
+            for sensor, actions in config.items():
+                sensor.add_actions(actions)
+                sensor.act(timestamp)
+                targets.append(float(actions[0].target_value))
+    return targets
+
+
+def test_random_sensor_manager_seeding():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    check_seeding(
+        lambda seed: RandomSensorManager({_seeding_sensor(time_start)}, seed=seed),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state))
+
+
+@pytest.mark.parametrize('sensor_manager_class, kwargs', [
+    (MonteCarloTreeSearchSensorManager, {}),
+    (MCTSRolloutSensorManager, {'rollout_depth': 2}),
+])
+def test_mcts_sensor_manager_seeding(sensor_manager_class, kwargs):
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+
+    def reward_function(config, tracks, timestamp):
+        return 0., tracks  # Constant reward, so choice depends on random exploration
+
+    check_seeding(
+        lambda seed: sensor_manager_class(
+            {_seeding_sensor(time_start)}, reward_function=reward_function, niterations=10,
+            seed=seed, **kwargs),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state))
