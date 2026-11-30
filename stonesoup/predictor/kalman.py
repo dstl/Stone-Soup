@@ -1,6 +1,7 @@
 from copy import copy
 from functools import partial
 
+
 import numpy as np
 import scipy.linalg as la
 
@@ -8,6 +9,7 @@ from ..types.array import CovarianceMatrix, StateVector
 from .base import Predictor
 from ._utils import predict_lru_cache
 from ..base import Property
+from ..random import RandomMixIn
 from ..types.prediction import Prediction, SqrtGaussianStatePrediction
 from ..models.base import LinearModel
 from ..models.transition import TransitionModel
@@ -552,7 +554,7 @@ class CubatureKalmanPredictor(KalmanPredictor):
                                      transition_model=self.transition_model, prior=prior)
 
 
-class StochasticIntegrationPredictor(KalmanPredictor):
+class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
     """Stochastic Integration Kalman Filter class
 
     The state prediction of nonlinear models is accomplished by the stochastic
@@ -579,7 +581,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
     _transition_and_control_function = UnscentedKalmanPredictor._transition_and_control_function
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, control_input=None, **kwargs):
+    def predict(self, prior, timestamp=None, control_input=None, random_state=None, **kwargs):
         r"""The stochastic integration version of the predict step
 
         Parameters
@@ -590,6 +592,9 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             Time to transit to (:math:`k`)
         control_input: :class:`~.State`
             Control input vector, :math:`\mathbf{u}_k`
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for stochastic integration. Default `None`, where the predictor's own
+            random state is used (see :mod:`stonesoup.random`).
         **kwargs : various, optional
             These are passed to :meth:`~.TransitionModel.covar`
 
@@ -600,6 +605,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             state covariance :math:`P_{k|k-1}`
         """
 
+        rng = self._get_random_state(random_state)
         nx = np.size(prior.mean, 0)
         Sp = np.linalg.cholesky(prior.covar)
         Ix = np.zeros((nx, 1))
@@ -630,7 +636,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     prior.mean,
                                                     transition_and_control_function,
-                                                    prior)
+                                                    prior, rng)
             # Stochastic integration rule for predictive state mean and
             # covariance matrix
             SumRx = np.average(fpoints, axis=1, weights=w)
@@ -652,7 +658,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     prior.mean,
                                                     transition_and_control_function,
-                                                    prior)
+                                                    prior, rng)
 
             # -- stochastic integration rule for predictive state mean and covariance
             #    matrix

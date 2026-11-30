@@ -13,6 +13,7 @@ from scipy.stats import ortho_group
 
 from ..types.array import CovarianceMatrix, StateVector, StateVectors
 from ..types.numeric import Probability
+from ..random import resolve_random_state
 
 
 def block_diag(*arrays):
@@ -1086,7 +1087,7 @@ def cubature_transform(state, fun, points_noise=None, covar_noise=None, alpha=1.
     return mean, covar, cross_covar, cubature_points_t
 
 
-def stochastic_cubature_rule_points(nx, order):
+def stochastic_cubature_rule_points(nx, order, random_state=None):
     """Computation of cubature points and weights for the stochastic integration.
 
     Parameters
@@ -1095,31 +1096,35 @@ def stochastic_cubature_rule_points(nx, order):
         Number of points, presumably equivalent to state dimension.
     order : int
         Order for stochastic integration. Only orders 1, 3, and 5 are supported.
+    random_state : :data:`~stonesoup.random.SeedType`, optional
+        Random state to use. Default `None`, where NumPy's global random state is used (see
+        :mod:`stonesoup.random`).
 
     Returns
     =======
     (numpy.ndarray, numpy.ndarray)
         Tuple of sigma points and weights
     """
+    rng = resolve_random_state(random_state)
 
     if order == 1:
-        X = np.random.randn(nx, 1)
+        X = rng.standard_normal((nx, 1))
         SCRSigmaPoints = np.concatenate((X, -X), axis=1)
         weights = np.array([0.5, 0.5])
     elif order == 3:
         CRSigmaPoints = np.concatenate(
             (np.zeros((nx, 1)), np.eye(nx), -np.eye(nx)), axis=1
         )
-        rho = np.sqrt(np.random.chisquare(nx + 2))
-        Q = ortho_group.rvs(nx)
+        rho = np.sqrt(rng.chisquare(nx + 2))
+        Q = ortho_group.rvs(nx, random_state=rng)
         SCRSigmaPoints = Q * rho @ CRSigmaPoints
         weights = np.insert(0.5 * np.ones(2 * nx) / rho**2, 0, (1 - nx / rho**2))
 
     elif order == 5:
         # generating random values
-        r = np.sqrt(np.random.chisquare(2 * nx + 7))
+        r = np.sqrt(rng.chisquare(2 * nx + 7))
 
-        q = np.random.beta(nx + 2, 3 / 2)
+        q = rng.beta(nx + 2, 3 / 2)
 
         rho = r * np.sin(np.arcsin(q) / 2)
         delta = r * np.cos(np.arcsin(q) / 2)
@@ -1151,7 +1156,7 @@ def stochastic_cubature_rule_points(nx, order):
         )
 
         # Calculating sigma points
-        Q = ortho_group.rvs(nx)
+        Q = ortho_group.rvs(nx, random_state=rng)
         v = np.zeros((nx, nx + 1))
         i_vals, j_vals = np.triu_indices(nx + 1, k=1)
         v[i_vals, i_vals] = np.sqrt((nx+1) * (nx-i_vals) / (nx * (nx-i_vals+1)))
@@ -1180,7 +1185,7 @@ def stochastic_cubature_rule_points(nx, order):
     return (SCRSigmaPoints, weights)
 
 
-def cub_points_and_tf(nx, order, sqrtCov, mean, transFunct, state):
+def cub_points_and_tf(nx, order, sqrtCov, mean, transFunct, state, random_state=None):
     r""" Calculates cubature points for stochastic integration filter and
     puts them through given function (measurement/dynamics)
 
@@ -1198,6 +1203,9 @@ def cub_points_and_tf(nx, order, sqrtCov, mean, transFunct, state):
         A function to transfer state vectors
     state : :class:`~.State`
         State object used to save function output to
+    random_state : :data:`~stonesoup.random.SeedType`, optional
+        Random state to use. Default `None`, where NumPy's global random state is used (see
+        :mod:`stonesoup.random`).
 
     Returns
     =======
@@ -1211,7 +1219,7 @@ def cub_points_and_tf(nx, order, sqrtCov, mean, transFunct, state):
     """
 
     # -- cubature points and weights computation (for standard normal PDF)
-    SCRSigmaPoints, w = stochastic_cubature_rule_points(nx, order)
+    SCRSigmaPoints, w = stochastic_cubature_rule_points(nx, order, random_state)
 
     # -- points transformation for given filtering mean and covariance matrix
     points = StateVectors(sqrtCov@SCRSigmaPoints + mean)

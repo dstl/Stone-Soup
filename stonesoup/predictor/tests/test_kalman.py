@@ -207,3 +207,19 @@ def test_iterated():
     assert np.allclose(prediction.covar,
                        eval_prediction.covar, 0, atol=1.e-14)
     assert prediction.timestamp == new_timestamp
+
+
+def test_stochastic_integration_seeding():
+    from ...models.transition.nonlinear import ConstantTurn
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    prior = GaussianState(np.array([[0.], [1.], [0.], [1.], [0.1]]),
+                          np.diag([1., 0.5, 1., 0.5, 0.01]), timestamp=timestamp)
+    # Nonlinear model, as stochastic integration is exact (independent of seed) for linear models
+    transition_model = ConstantTurn(
+        linear_noise_coeffs=np.array([0.1, 0.1]), turn_noise_coeff=0.01)
+    check_seeding(
+        lambda seed: StochasticIntegrationPredictor(transition_model, SIorder=3, seed=seed),
+        lambda predictor, random_state: predictor.predict(
+            prior, timestamp + datetime.timedelta(seconds=1),
+            random_state=random_state).covar)

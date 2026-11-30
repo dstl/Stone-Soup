@@ -586,3 +586,15 @@ def test_batch_multivariate_normal_logpdf():
         scipy_logpdf_results.append(logpdf)
 
     assert np.allclose(batch_logpdf_results, np.array(scipy_logpdf_results), atol=1e-8)
+
+
+@pytest.mark.parametrize('order', [1, 3, 5])
+def test_stochastic_cubature_rule_points_random_state(order):
+    from ...tests.seeding import assert_global_random_state_unchanged
+    with assert_global_random_state_unchanged():
+        points, weights = stochastic_cubature_rule_points(
+            3, order, random_state=np.random.default_rng(1))
+        points2, weights2 = stochastic_cubature_rule_points(
+            3, order, random_state=np.random.default_rng(1))
+    assert np.array_equal(points, points2)
+    assert np.array_equal(weights, weights2)

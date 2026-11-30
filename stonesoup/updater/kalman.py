@@ -5,6 +5,7 @@ import scipy.linalg as la
 from ..functions.caching import instance_lru_cache
 
 from ..base import Property
+from ..random import RandomMixIn
 from .base import Updater
 from ..types.array import CovarianceMatrix, StateVector
 from ..types.prediction import MeasurementPrediction
@@ -730,7 +731,6 @@ class SchmidtKalmanUpdater(ExtendedKalmanUpdater):
         P_{ps} & P_{pp}
         \end{bmatrix}
 
-
     where the consider parameters are denoted :math:`p` and those to be estimated :math:`s`. Note
     that though they are separated in the definition above, they may be interleaved in practice.
     The update proceeds as:
@@ -760,7 +760,6 @@ class SchmidtKalmanUpdater(ExtendedKalmanUpdater):
     minor. This class therefore functions most effectively as a tutorial example of the
     Schmidt-Kalman updater. Efficiencies could be made by enforcing view operations rather than
     copies, using the square-root form or, most promisingly, by employing Cython.
-
 
     References
     ----------
@@ -910,7 +909,7 @@ class CubatureKalmanUpdater(KalmanUpdater):
             predicted_state, meas_pred_mean, meas_pred_covar, cross_covar=cross_covar)
 
 
-class StochasticIntegrationUpdater(KalmanUpdater):
+class StochasticIntegrationUpdater(RandomMixIn, KalmanUpdater):
     """Stochastic Integration Kalman Filter class. Inherits most
     of the functionality from :class:`~.KalmanUpdater`.
 
@@ -939,7 +938,8 @@ class StochasticIntegrationUpdater(KalmanUpdater):
 
     @instance_lru_cache()
     def predict_measurement(
-        self, predicted_state, measurement_model=None, measurement_noise=True, **kwargs
+        self, predicted_state, measurement_model=None, measurement_noise=True, random_state=None,
+        **kwargs
     ):
         """Stochastic Integration Filter measurement prediction step. Uses
         stochastic integration to estimate a Gaussian distributed predicted measurement.
@@ -956,6 +956,9 @@ class StochasticIntegrationUpdater(KalmanUpdater):
             initialisation)
         measurement_noise : bool
             Include measurement noise or not
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for stochastic integration. Default `None`, where the updater's own
+            random state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -964,6 +967,7 @@ class StochasticIntegrationUpdater(KalmanUpdater):
 
         """
 
+        rng = self._get_random_state(random_state)
         measurement_model = self._check_measurement_model(measurement_model)
         Sp = np.linalg.cholesky(predicted_state.covar)
         nx = len(predicted_state.mean)
@@ -986,7 +990,7 @@ class StochasticIntegrationUpdater(KalmanUpdater):
             xpoints, w, hpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     epMean,
                                                     measurement_model.function,
-                                                    predicted_state)
+                                                    predicted_state, rng)
             # -- stochastic integration rule for predictive measurement mean and covariance
             #    matrix and predictive state and measurement covariance matrix
             SumRz = np.average(hpoints, axis=1, weights=w)
@@ -1008,7 +1012,7 @@ class StochasticIntegrationUpdater(KalmanUpdater):
             xpoints, w, hpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     epMean,
                                                     measurement_model.function,
-                                                    predicted_state)
+                                                    predicted_state, rng)
             # Stochastic integration rule for predictive measurement mean and covariance
             # Matrix and predictive state and measurement covariance matrix
             hpoints_diff = hpoints - zp
