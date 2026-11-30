@@ -15,6 +15,7 @@ from ..base import Property
 from ..functions import cholesky_eps, sde_euler_maruyama_integration
 from ..models.measurement import MeasurementModel
 from ..predictor.particle import MultiModelPredictor, RaoBlackwellisedMultiModelPredictor
+from ..random import RandomMixIn
 from ..resampler import Resampler
 from ..regulariser import Regulariser
 from ..types.numeric import Probability
@@ -132,7 +133,7 @@ class ParticleUpdater(Updater):
             predicted_state, state_vector=new_state_vector, timestamp=predicted_state.timestamp)
 
 
-class GromovFlowParticleUpdater(Updater):
+class GromovFlowParticleUpdater(RandomMixIn, Updater):
     """Gromov Flow Particle Updater
 
     This is implementation of Gromov method for stochastic particle flow
@@ -155,8 +156,23 @@ class GromovFlowParticleUpdater(Updater):
             "specified on construction, or in the measurement, then error "
             "will be thrown.")
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, **kwargs):
+        """Update particles by Gromov flow
 
+        Parameters
+        ----------
+        hypothesis : :class:`~.SingleHypothesis`
+            Hypothesis with predicted particle state and associated detection.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for the stochastic flow. Default `None`, where the updater's own
+            random state is used (see :mod:`stonesoup.random`).
+
+        Returns
+        -------
+        : :class:`~.ParticleStateUpdate`
+            The updated particle state.
+        """
+        rng = self._get_random_state(random_state)
         measurement_model = self._check_measurement_model(
             hypothesis.measurement.measurement_model)
 
@@ -194,7 +210,8 @@ class GromovFlowParticleUpdater(Updater):
             return f, B
 
         for particle in particles:
-            particle.state_vector = sde_euler_maruyama_integration(function, time_steps, particle)
+            particle.state_vector = sde_euler_maruyama_integration(
+                function, time_steps, particle, rng)
 
         return ParticleStateUpdate(
             None,

@@ -370,3 +370,18 @@ def test_smcphd():
     assert updated_state.timestamp == timestamp
     assert updated_state.hypothesis == multihypothesis
     assert np.isclose(float(updated_state.weight.sum()), 3, atol=1e-1)
+
+
+def test_gromov_flow_seeding():
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    prediction = ParticleStatePrediction(
+        StateVectors([[10., 20., 30., 10., 20.], [10., 10., 20., 30., 30.]]),
+        weight=np.full(5, 1/5), timestamp=timestamp)
+    measurement = Detection([[15.]], timestamp=timestamp)
+
+    check_seeding(
+        lambda seed: GromovFlowParticleUpdater(
+            LinearGaussian(ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]])), seed=seed),
+        lambda updater, random_state: updater.update(
+            SingleHypothesis(prediction, measurement), random_state=random_state).state_vector)

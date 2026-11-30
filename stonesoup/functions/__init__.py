@@ -889,7 +889,7 @@ def dotproduct(a, b):
         raise ValueError("Inputs must be `StateVector` or `StateVectors` and of the same type")
 
 
-def sde_euler_maruyama_integration(fun, t_values, state_x0):
+def sde_euler_maruyama_integration(fun, t_values, state_x0, random_state=None):
     """Perform SDE Euler Maruyama Integration
 
     Performs Stochastic Differential Equation Integration using the Euler
@@ -903,16 +903,20 @@ def sde_euler_maruyama_integration(fun, t_values, state_x0):
         Time values to integrate over
     state_x0 : :class:`~.State`
         Initial state for time in first value in :obj:`t_values`.
+    random_state : :data:`~stonesoup.random.SeedType`, optional
+        Random state to use. Default `None`, where NumPy's global random state is used (see
+        :mod:`stonesoup.random`).
 
     Returns
     -------
     : :class:`~.StateVector`
         Final value for the time in last value in :obj:`t_values`
     """
+    rng = resolve_random_state(random_state)
     state_x = copy.deepcopy(state_x0)
     for t, next_t in zip(t_values[:-1], t_values[1:]):
         delta_t = next_t - t
-        delta_w = np.random.normal(scale=np.sqrt(delta_t), size=(state_x.ndim, 1))
+        delta_w = rng.normal(scale=np.sqrt(delta_t), size=(state_x.ndim, 1))
         a, b = fun(state_x, t)
         state_x.state_vector = state_x.state_vector + a*delta_t + b@delta_w
     return state_x.state_vector
