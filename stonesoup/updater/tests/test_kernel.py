@@ -182,3 +182,16 @@ def test_no_measurement_model():
     assert measurement.timestamp == gt_state.timestamp
     assert update.hypothesis.measurement.timestamp == gt_state.timestamp
     assert np.allclose(update.state_vector, prediction.state_vector)
+
+
+def test_seeding():
+    from ...tests.seeding import check_seeding
+    measurement_model = Cartesian2DToBearing(
+        ndim_state=4, mapping=(0, 2), noise_covar=np.array([[0.005 ** 2]]))
+    measurement = Detection(np.array([[0.1]]), timestamp=new_timestamp,
+                            measurement_model=measurement_model)
+
+    check_seeding(
+        lambda seed: AdaptiveKernelKalmanUpdater(measurement_model, seed=seed),
+        lambda updater, random_state: updater.update(
+            SingleHypothesis(prediction, measurement), random_state=random_state).proposal)
