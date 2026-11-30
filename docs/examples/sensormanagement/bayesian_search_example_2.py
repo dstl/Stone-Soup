@@ -31,11 +31,9 @@ can be found `here <https://doi.org/10.1117/12.3012763>`_.
 import copy
 from datetime import datetime, timedelta
 import numpy as np
-import random
 
-# use fixed seed for random number generators
+# use fixed seed for random number generator
 np.random.seed(123)
-random.seed(123)
 
 start_time = datetime(2025, 5, 9, 14, 15)
 timesteps = [start_time + timedelta(seconds=k) for k in range(0, 12)]
