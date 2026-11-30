@@ -240,3 +240,27 @@ def test_net_generate_decentralised(generator_params):
         for node in arch.sensor_nodes:
             # Check each sensor node has a Sensor
             assert isinstance(node.sensor, Sensor)
+
+
+@pytest.mark.parametrize('generator_class', [InformationArchitectureGenerator,
+                                             NetworkArchitectureGenerator])
+@pytest.mark.parametrize('arch_type', ['decentralised', 'hierarchical'])
+def test_generator_seeding(generator_params, generator_class, arch_type):
+    from stonesoup.tests.seeding import check_seeding
+
+    def factory(seed):
+        return generator_class(
+            arch_type=arch_type, start_time=generator_params['start_time'], mean_degree=2,
+            node_ratio=[6, 2, 2], base_tracker=generator_params['base_tracker'],
+            base_sensor=generator_params['base_sensor'], sensor_max_distance=(10, 10),
+            n_archs=1, seed=seed)
+
+    def call(generator, random_state):
+        arch, = generator.generate(random_state=random_state)
+        edges = sorted(f"{edge.sender.label}->{edge.recipient.label}" for edge in arch.edges)
+        positions = sorted(
+            np.ravel(node.sensor.position).tolist() for node in arch.all_nodes
+            if hasattr(node, 'sensor'))
+        return [edges, positions]
+
+    check_seeding(factory, call)
