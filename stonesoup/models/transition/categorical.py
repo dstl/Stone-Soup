@@ -5,10 +5,11 @@ from scipy.stats import multinomial
 
 from .base import Property
 from ...models.transition import TransitionModel
+from ...random import RandomMixIn
 from ...types.array import Matrix, StateVector
 
 
-class MarkovianTransitionModel(TransitionModel):
+class MarkovianTransitionModel(RandomMixIn, TransitionModel):
     r"""The transition model for categorical states
 
     This is a time invariant, transition model of a Markov process.
@@ -33,7 +34,8 @@ class MarkovianTransitionModel(TransitionModel):
         # Normalise matrix columns
         self.transition_matrix = self.transition_matrix / np.sum(self.transition_matrix, axis=0)
 
-    def function(self, state, time_interval: timedelta = None, noise: bool = False, **kwargs):
+    def function(self, state, time_interval: timedelta = None, noise: bool = False,
+                 random_state=None, **kwargs):
         r"""Applies the linear transformation:
 
         .. math::
@@ -57,6 +59,9 @@ class MarkovianTransitionModel(TransitionModel):
             equal to 0, except at an index corresponding to the relevant category.
             For example :math:`e^k` indicates that the category is :math:`\phi^k`.
             If `False`, the resultant distribution is returned.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to sample the category. Default `None`, where the model's own random
+            state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -72,7 +77,7 @@ class MarkovianTransitionModel(TransitionModel):
 
         if noise:
             rv = multinomial(n=1, p=new_vector.flatten())
-            return StateVector(rv.rvs(size=1, random_state=None))
+            return StateVector(rv.rvs(size=1, random_state=self._get_random_state(random_state)))
         else:
             return StateVector(new_vector)
 
