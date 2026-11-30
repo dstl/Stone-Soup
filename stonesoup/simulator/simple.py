@@ -1,4 +1,3 @@
-from typing import Optional
 import datetime
 from collections.abc import Sequence, Collection
 
@@ -7,6 +6,7 @@ from ordered_set import OrderedSet
 from scipy.stats import multivariate_normal
 
 from ..base import Property
+from ..random import RandomMixIn
 from ..models.measurement import MeasurementModel
 from ..models.transition import TransitionModel
 from ..reader import GroundTruthReader
@@ -53,7 +53,7 @@ class SingleTargetGroundTruthSimulator(GroundTruthSimulator):
             yield time, {gttrack}
 
 
-class SwitchOneTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
+class SwitchOneTargetGroundTruthSimulator(RandomMixIn, SingleTargetGroundTruthSimulator):
     """Target simulator that produces a single target. This target switches
     between multiple transition models based on a markov matrix
     (:attr:`model_probs`)"""
@@ -63,24 +63,15 @@ class SwitchOneTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
     The element in the ith row and the jth column is the probability of\
      switching from the ith transition model in :attr:`transition_models`\
      to the jth")
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation."
-                                                     " Default None")
-
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.seed is not None:
-            self.random_state = np.random.RandomState(self.seed)
-        else:
-            self.random_state = np.random.mtrand._rand
 
     @property
     def transition_model(self):
-        self.index = self.random_state.choice(range(0, len(self.transition_models)),
-                                              p=self.model_probs[self.index])
+        self.index = self._get_random_state().choice(
+            range(0, len(self.transition_models)), p=self.model_probs[self.index])
         return self.transition_models[self.index]
 
 
-class MultiTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
+class MultiTargetGroundTruthSimulator(RandomMixIn, SingleTargetGroundTruthSimulator):
     """Target simulator that produces multiple targets.
 
     Targets are created and destroyed randomly, as defined by the birth rate
@@ -93,8 +84,6 @@ class MultiTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
                          "Poisson distribution. Default 1.0.")
     death_probability: Probability = Property(
         default=0.1, doc="Probability of track dying in each time step. Default 0.1.")
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation."
-                                                     " Default None")
     preexisting_states: Collection[StateVector] = Property(
         default_factory=list, doc="State vectors at time 0 for "
                                   "groundtruths which should exist at the start of simulation.")
@@ -105,10 +94,6 @@ class MultiTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        if self.seed is not None:
-            self.random_state = np.random.RandomState(self.seed)
-        else:
-            self.random_state = np.random.mtrand._rand
 
     def _new_target(self, time, random_state, state_vector=None):
         if state_vector is not None:
@@ -129,7 +114,7 @@ class MultiTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
     @BufferedGenerator.generator_method
     def groundtruth_paths_gen(self, random_state=None):
         time = self.initial_state.timestamp or datetime.datetime.now()
-        random_state = random_state if random_state is not None else self.random_state
+        random_state = self._get_random_state(random_state)
         number_steps_remaining = self.number_steps
 
         if self.preexisting_states or self.initial_number_targets:
@@ -156,7 +141,7 @@ class MultiTargetGroundTruthSimulator(SingleTargetGroundTruthSimulator):
             groundtruth_paths.difference_update(
                 gttrack
                 for gttrack in groundtruth_paths.copy()
-                if random_state.rand() <= self.death_probability)
+                if random_state.random() <= self.death_probability)
 
             # Move tracks forward
             for gttrack in groundtruth_paths:
@@ -187,18 +172,15 @@ class SwitchMultiTargetGroundTruthSimulator(MultiTargetGroundTruthSimulator):
         The element in the ith row and the jth column is the probability of\
          switching from the ith transition model in :attr:`transition_models`\
          to the jth")
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation."
-                                                     " Default None")
 
     @property
-    def transition_model(self, random_state=None):
-        random_state = random_state if random_state is not None else self.random_state
-        self.index = random_state.choice(range(0, len(self.transition_models)),
-                                         p=self.model_probs[self.index])
+    def transition_model(self):
+        self.index = self._get_random_state().choice(
+            range(0, len(self.transition_models)), p=self.model_probs[self.index])
         return self.transition_models[self.index]
 
 
-class SimpleDetectionSimulator(DetectionSimulator):
+class SimpleDetectionSimulator(RandomMixIn, DetectionSimulator):
     """A simple detection simulator.
 
     Parameters
@@ -213,18 +195,12 @@ class SimpleDetectionSimulator(DetectionSimulator):
     meas_range: np.ndarray = Property()
     detection_probability: Probability = Property(default=0.9)
     clutter_rate: float = Property(default=2.0)
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation."
-                                                     " Default None")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.real_detections = set()
         self.clutter_detections = set()
         self.index = 0
-        if self.seed is not None:
-            self.random_state = np.random.RandomState(self.seed)
-        else:
-            self.random_state = np.random.mtrand._rand
 
     @property
     def clutter_spatial_density(self):
@@ -247,10 +223,10 @@ class SimpleDetectionSimulator(DetectionSimulator):
         for time, tracks in self.groundtruth:
             self.real_detections.clear()
             self.clutter_detections.clear()
-            random_state = random_state if random_state is not None else self.random_state
+            random_state = self._get_random_state(random_state)
             for track in tracks:
                 self.index = track[-1].metadata.get("index")
-                if random_state.rand() < self.detection_probability:
+                if random_state.random() < self.detection_probability:
                     detection = TrueDetection(
                         self.measurement_model.function(track[-1], noise=True),
                         timestamp=track[-1].timestamp,
@@ -262,7 +238,7 @@ class SimpleDetectionSimulator(DetectionSimulator):
             # generate clutter
             for _ in range(random_state.poisson(self.clutter_rate)):
                 detection = Clutter(
-                    random_state.rand(self.measurement_model.ndim_meas, 1) *
+                    random_state.random((self.measurement_model.ndim_meas, 1)) *
                     np.diff(self.meas_range) + self.meas_range[:, :1],
                     timestamp=time,
                     measurement_model=self.measurement_model)

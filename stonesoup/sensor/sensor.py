@@ -1,6 +1,6 @@
 from abc import abstractmethod, ABC
 from collections.abc import Sequence
-from typing import Union, Optional, TYPE_CHECKING
+from typing import Union, TYPE_CHECKING
 
 try:
     from shapely import STRtree
@@ -15,6 +15,7 @@ from .base import PlatformMountable
 from ..sensormanager.action import Actionable
 from ..base import Property
 from ..models.clutter.clutter import ClutterModel
+from ..random import RandomMixIn, make_random_state
 from ..types.detection import TrueDetection, Detection, Clutter
 from ..types.groundtruth import GroundTruthState
 from ..types.state import ParticleState, State, StateVector
@@ -86,28 +87,27 @@ class Sensor(PlatformMountable, Actionable):
         raise NotImplementedError
 
 
-class SimpleSensor(Sensor, ABC):
+class SimpleSensor(RandomMixIn, Sensor, ABC):
 
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation")
     clutter_model: ClutterModel = Property(
         default=None,
         doc="An optional clutter generator that adds a set of simulated "
             ":class:`Clutter` objects to the measurements at each time step. "
             "The clutter is simulated according to the provided distribution.")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.random_state = np.random.RandomState(self.seed) if self.seed is not None else None
-
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
                 random_state=None, **kwargs) -> set[Detection]:
 
         measurement_model = self.measurement_model
+        if random_state is not None:
+            # Single random state, shared with sub-components
+            random_state = make_random_state(random_state)
 
         detectable_ground_truths = [truth for truth in ground_truths
                                     if self.is_detectable(truth, measurement_model)]
 
         if noise is True:
+            # Sensor's random state (if set) passed on, taking precedence over model's own
             random_state = random_state if random_state is not None else self.random_state
             if len(detectable_ground_truths) > 1:
                 noise_vectors_iter = iter(measurement_model.rvs(len(detectable_ground_truths),

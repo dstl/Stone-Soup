@@ -15,6 +15,7 @@ from ..base import Property
 from ..models.transition import TransitionModel
 from ..proposal.base import Proposal
 from ..proposal.simple import DynamicsProposal
+from ..random import resolve_random_state
 from ..sampler.particle import ParticleSampler
 from ..types.numeric import Probability
 from ..types.prediction import Prediction
@@ -559,6 +560,9 @@ class SMCPHDPredictor(Predictor):
         : :class:`~.ParticleStatePrediction`
             The predicted state
         """
+        if random_state is not None:
+            # Single random state, shared with sub-components
+            random_state = resolve_random_state(random_state)
         num_samples = len(prior)
         log_prior_weights = prior.log_weight
         time_interval = timestamp - prior.timestamp
@@ -596,7 +600,7 @@ class SMCPHDPredictor(Predictor):
                 np.concatenate((pred_particles_sv, birth_particles.state_vector), axis=1))
             log_pred_weights = np.concatenate((log_pred_weights, birth_particles.log_weight))
         else:
-            rng = random_state if random_state is not None else np.random
+            rng = resolve_random_state(random_state)
             # Flip a coin for each particle to decide if it gets replaced by a birth particle
             birth_inds = np.flatnonzero(
                 rng.binomial(1, float(self.birth_probability), num_samples)

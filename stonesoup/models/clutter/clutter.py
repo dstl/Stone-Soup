@@ -1,18 +1,19 @@
 import numpy as np
 from scipy.stats import poisson
 from collections.abc import Callable, Sequence
-from typing import Union, Optional
+from typing import Union
 from abc import ABC
 
 from ..base import Model
 from ...base import Property
+from ...random import RandomMixIn
 from ...types.groundtruth import GroundTruthState
 from ...types.array import StateVector, StateVectors
 from ...types.numeric import Probability
 from ...types.state import State
 
 
-class ClutterModel(Model, ABC):
+class ClutterModel(RandomMixIn, Model, ABC):
     """A model for generating sensor clutter (false alarms) according to a specified
     distribution in state space.
 
@@ -42,24 +43,11 @@ class ClutterModel(Model, ABC):
         "The default defines the space for a uniform distribution in 2D. The call "
         "`np.array([self.distribution(*arg) for arg in self.dist_params])` "
         "must return a numpy array of length equal to the number of dimensions.")
-    seed: Optional[Union[int, np.random.RandomState]] = Property(
-        default=None,
-        doc="Seed or state for random number generation. If defined as an integer, "
-        "it will be used to create a numpy RandomState. Or it can be defined directly "
-        "as a RandomState (useful if you want to pass one of the random state's "
-        "functions as the :attr:`distribution`).")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         if len(self.mapping) != len(self.dist_params):
             raise ValueError("The length of property `dist_params` must be equal to the `mapping`")
-
-        if isinstance(self.seed, int):
-            self.random_state = np.random.RandomState(self.seed)
-        elif isinstance(self.seed, np.random.RandomState):
-            self.random_state = self.seed
-        else:
-            self.random_state = None
 
     def function(self, ground_truths: set[GroundTruthState], **kwargs) -> set[State]:
         """

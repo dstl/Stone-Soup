@@ -156,14 +156,14 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
         C = np.atleast_2d(C)
 
         if noise:
+            rng = self._get_random_state(random_state)
             C += self.rvs(state=C.view(StateVectors),
                           num_samples=state.state_vector.shape[1],
-                          random_state=random_state,
+                          random_state=rng,
                           **kwargs)
             # measurement thresholding
             C[C < self.sensing_threshold] = 0
             # missed detections
-            rng = random_state or self.random_state or np.random
             flag = rng.uniform(size=state.state_vector.shape[1]) \
                 > (1 - self.missed_detection_probability)
             C[:, flag] = 0
@@ -285,12 +285,10 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             distribution.
         """
 
-        random_state = random_state if random_state is not None else self.random_state
-
         noise = norm.rvs(loc=np.zeros(self.ndim_meas),
                          scale=np.ravel(state*self.standard_deviation_percentage),
                          size=num_samples,
-                         random_state=random_state)
+                         random_state=self._get_random_state(random_state))
 
         noise = np.atleast_2d(noise)
 

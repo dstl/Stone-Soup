@@ -32,6 +32,11 @@ subclasses), and draw random numbers via the random state returned by
             rng = self._get_random_state(random_state)
             return rng.normal(scale=self.bar)
 
+Only pass a ``random_state`` on to sub-components (e.g. models) when a ``random_state``
+argument is given, so that sub-components otherwise still use their own seed. When passing it
+on, pass the resolved random state, so that an integer gives a single random state shared with
+the sub-components (rather than each creating identical random states from the same integer).
+
 So that both :class:`~numpy.random.RandomState` and :class:`~numpy.random.Generator` work, only
 methods common to both should be used, e.g. :meth:`~numpy.random.Generator.random` (not
 ``rand``/``random_sample``), :meth:`~numpy.random.Generator.standard_normal` (not ``randn``),

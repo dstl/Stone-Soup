@@ -153,3 +153,20 @@ def test_isotropic_plume(state, mapping, translation_offset):
         model.covar()
     assert 'Covariance for IsotropicPlume is dependant on the '\
         'measurement as well as standard deviation!' in str(e.value)
+
+
+def test_isotropic_plume_seeding():
+    from ....random import make_random_state
+    from ....tests.seeding import check_seeding
+    state = State(StateVector([30, 40, 1, 5, 4, np.radians(90), 1, 8]))
+
+    def call(model, random_state):
+        # Single random state, so repeated calls continue rather than restart
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        return [model.function(state, noise=True, random_state=random_state) for _ in range(5)]
+
+    check_seeding(
+        lambda seed: IsotropicPlume(
+            translation_offset=np.array([[30], [35], [1]]), missed_detection_probability=0.5,
+            seed=seed),
+        call)
