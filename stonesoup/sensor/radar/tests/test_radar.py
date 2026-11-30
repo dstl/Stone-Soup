@@ -6,6 +6,7 @@ from scipy.stats import poisson
 import pytest
 from pytest import approx
 
+from ....random import make_random_state
 from ..beam_pattern import StationaryBeam
 from ..beam_shape import Beam2DGaussian
 from ..radar import RadarBearingRange, RadarElevationBearingRange, RadarRotatingBearingRange, \
@@ -1236,3 +1237,27 @@ def test_is_visible_multiple_moving_obstacles(max_range):
     obstacle_b.states.append(State(StateVector([[2.5], [0]]), timestamp=timestamp))
     assert not sensor.is_visible(target)
     assert sensor.is_visible(StateVector([[-5], [0]]))
+
+
+def test_aesaradar_seeding():
+    from ....tests.seeding import check_seeding
+    # Target at range where detection probability is ~0.5, so detection is random
+    target = GroundTruthState([75e3, 10e3, 20e3], timestamp=datetime.datetime(2026, 1, 1))
+
+    def factory(seed):
+        return AESARadar(
+            antenna_gain=30, position=StateVector([0.0] * 3), orientation=StateVector([0.0] * 3),
+            frequency=100e6, number_pulses=5, duty_cycle=0.1, band_width=30e6,
+            beam_width=np.deg2rad(10), probability_false_alarm=1e-6, rcs=10, receiver_noise=3,
+            swerling_on=True, beam_shape=Beam2DGaussian(peak_power=50e3),
+            beam_transition_model=StationaryBeam(centre=[np.deg2rad(15), np.deg2rad(20)]),
+            measurement_model=LinearGaussian(
+                noise_covar=np.diag([1, 1, 1]), mapping=[0, 1, 2], ndim_state=3),
+            seed=seed)
+
+    def call(radar, random_state):
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        return [len(radar.measure({target}, noise=False, random_state=random_state))
+                for _ in range(20)]
+
+    check_seeding(factory, call)

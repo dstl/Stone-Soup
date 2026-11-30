@@ -10,6 +10,7 @@ from .beam_shape import BeamShape
 from ...base import Property
 from ...functions import cart2sphere, rotx, roty, rotz, mod_bearing
 from ...models.measurement.base import MeasurementModel
+from ...random import RandomMixIn, resolve_random_state
 from ...models.measurement.nonlinear import \
     (CartesianToBearingRange, CartesianToElevationBearingRange,
      CartesianToBearingRangeRate, CartesianToElevationBearingRangeRate,
@@ -632,7 +633,7 @@ class RadarRasterScanBearingRange(RadarRotatingBearingRange):
         self.timestamp = timestamp
 
 
-class AESARadar(Sensor):
+class AESARadar(RandomMixIn, Sensor):
     r"""An AESA (Active electronically scanned array) radar model that
     calculates the signal to noise ratio (SNR) of a target and the subsequent
     probability of detection (PD). The SNR is calculated using:
@@ -767,15 +768,18 @@ class AESARadar(Sensor):
         return rotz(theta_z) @ roty(theta_y) @ rotx(theta_x)
 
     @staticmethod
-    def _swerling_1(rcs):
-        return -rcs * np.log(np.random.rand())
+    def _swerling_1(rcs, random_state=None):
+        return -rcs * np.log(resolve_random_state(random_state).random())
 
-    def gen_probability(self, truth):
+    def gen_probability(self, truth, random_state=None):
         """Generates probability of detection of a given State.
 
         Parameters
         ----------
         truth : The target state.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for the Swerling 1 case. Default `None`, where the radar's own
+            random state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -802,7 +806,7 @@ class AESARadar(Sensor):
 
         # apply swerling 1 case?
         if self.swerling_on:
-            rcs = self._swerling_1(rcs)
+            rcs = self._swerling_1(rcs, self._get_random_state(random_state))
 
         # e-scan beam steer
         [beam_az, beam_el] = self.beam_transition_model.move_beam(
@@ -834,19 +838,21 @@ class AESARadar(Sensor):
         return det_prob, snr, rcs, directed_power, 10 * np.log10(spoiled_gain), spoiled_width
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
-                **kwargs) -> set[TrueDetection]:
+                random_state=None, **kwargs) -> set[TrueDetection]:
 
         detections = set()
+        rng = self._get_random_state(random_state)
+        model_kwargs = {'random_state': rng} if random_state is not None else {}
 
         measurement_model = copy.deepcopy(self.measurement_model)
         measurement_model.translation_offset = self.position.copy()
         measurement_model.rotation_offset = self.rotation_offset.copy()
 
         for truth in ground_truths:
-            det_prob = self.gen_probability(truth)[0]
+            det_prob = self.gen_probability(truth, rng)[0]
             # Is the state detected?
-            if np.random.rand() <= det_prob:
-                measured_pos = measurement_model.function(truth, noise=noise)
+            if rng.random() <= det_prob:
+                measured_pos = measurement_model.function(truth, noise=noise, **model_kwargs)
 
                 detection = TrueDetection(measured_pos,
                                           timestamp=truth.timestamp,
