@@ -102,6 +102,8 @@ class SimpleSensor(RandomMixIn, Sensor, ABC):
         if random_state is not None:
             # Single random state, shared with sub-components
             random_state = make_random_state(random_state)
+        # Only random state argument (not sensor's own) passed to clutter model
+        clutter_kwargs = {'random_state': random_state} if random_state is not None else {}
 
         detectable_ground_truths = [truth for truth in ground_truths
                                     if self.is_detectable(truth, measurement_model)]
@@ -137,7 +139,7 @@ class SimpleSensor(RandomMixIn, Sensor, ABC):
 
         # Generate clutter at this time step
         if self.clutter_model is not None:
-            clutter = self.clutter_model.function(ground_truths)
+            clutter = self.clutter_model.function(ground_truths, **clutter_kwargs)
             detectable_clutter = [cltr for cltr in clutter
                                   if self.is_detectable(cltr, measurement_model)]
             for clutter in detectable_clutter:

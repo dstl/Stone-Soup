@@ -61,3 +61,18 @@ def test_ndim(clutter_rate, dist_params, meas_model):
                               distribution=np.random.default_rng().uniform,
                               dist_params=dist_params)
     assert model_test.ndim == model_test.ndim_state
+
+
+def test_seeding():
+    from ....random import make_random_state
+    from ....tests.seeding import check_seeding
+    truths = {State(StateVector([0., 0.]), timestamp=datetime.datetime(2026, 1, 1))}
+
+    def call(model, random_state):
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        return [sorted(np.ravel(state.state_vector).tolist()
+                       for state in model.function(truths, random_state=random_state))
+                for _ in range(5)]
+
+    check_seeding(
+        lambda seed: ClutterModel(ndim_state=2, mapping=(0, 1), clutter_rate=3, seed=seed), call)

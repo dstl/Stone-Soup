@@ -31,10 +31,11 @@ class ClutterModel(RandomMixIn, Model, ABC):
         doc="The average number of clutter points per time step. The actual "
             "number is Poisson distributed")
     distribution: Callable = Property(
-        default=np.random.default_rng().uniform,
+        default=np.random.uniform,
         doc="A function which represents the distribution of the clutter over the "
             "state space. The function should return a single value (ie, do "
-            "not use multivariate distributions).")
+            "not use multivariate distributions). Default is a uniform distribution, drawn "
+            "using the clutter model's random state (see :attr:`seed`).")
     dist_params: tuple = Property(
         default=((-200, 200), (-200, 200)),
         doc="The required parameters for the clutter distribution function. The "
@@ -49,7 +50,8 @@ class ClutterModel(RandomMixIn, Model, ABC):
         if len(self.mapping) != len(self.dist_params):
             raise ValueError("The length of property `dist_params` must be equal to the `mapping`")
 
-    def function(self, ground_truths: set[GroundTruthState], **kwargs) -> set[State]:
+    def function(self, ground_truths: set[GroundTruthState], random_state=None,
+                 **kwargs) -> set[State]:
         """
         Use the defined distribution and parameters to create simulated clutter
         for the current time step. Return this clutter to the calling sensor so
@@ -59,6 +61,10 @@ class ClutterModel(RandomMixIn, Model, ABC):
         ----------
         ground_truths : a set of :class:`~.GroundTruthState`
             The truth states which exist at this time step.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for the number of clutter points, and their positions when using
+            the default :attr:`distribution`. Default `None`, where the clutter model's own random
+            state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -72,11 +78,17 @@ class ClutterModel(RandomMixIn, Model, ABC):
             return set()
         timestamp = next(iter(ground_truths)).timestamp
 
+        rng = self._get_random_state(random_state)
+        distribution = self.distribution
+        if distribution is np.random.uniform:
+            # Default distribution, drawn using clutter model's random state
+            distribution = rng.uniform
+
         # Generate the clutter for this time step
         clutter = set()
-        for _ in range(poisson.rvs(self.clutter_rate, random_state=self.random_state)):
+        for _ in range(poisson.rvs(self.clutter_rate, random_state=rng)):
             # Call the distribution function to generate a random vector in the space
-            random_vector = np.array([self.distribution(*arg) for arg in self.dist_params])
+            random_vector = np.array([distribution(*arg) for arg in self.dist_params])
 
             # Make a State object with the random vector
             state = State([0.0] * self.ndim_state, timestamp=timestamp)
