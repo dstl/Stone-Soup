@@ -19,6 +19,7 @@ from stonesoup.sensor.radar.radar import RadarElevationBearingRange
 from stonesoup.types.detection import TrueDetection, Clutter
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
 from stonesoup.types.metric import SingleTimeMetric, TimeRangeMetric
+from stonesoup.types.orderedset import OrderedSet
 from stonesoup.types.state import GaussianState, State, StateVector
 from stonesoup.types.track import Track
 from stonesoup.updater.kalman import KalmanUpdater
@@ -412,7 +413,8 @@ def test_show_plot(labels):
 @pytest.mark.parametrize(
     "_measurements",
     [true_measurements, clutter_measurements, all_measurements,
-     all_measurements[0]  # Tests a single measurement outside of a Collection should still run
+     all_measurements[0],  # Tests a single measurement outside of a Collection should still run
+     [OrderedSet(measurements) for measurements in all_measurements],  # E.g. from sensors
      ])
 def test_plotters_plot_measurements_2d(plotter_class, _measurements):
     plotter = plotter_class()

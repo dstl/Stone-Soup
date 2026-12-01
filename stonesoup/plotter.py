@@ -1,6 +1,6 @@
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Set as AbstractSet
 from datetime import datetime, timedelta
 from enum import IntEnum
 from itertools import chain, repeat
@@ -347,7 +347,7 @@ class Plotter(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements
@@ -1336,7 +1336,7 @@ class Plotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = set(measurements)
@@ -1994,7 +1994,7 @@ class PolarPlotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = set(measurements)
@@ -2332,7 +2332,7 @@ class AnimationPlotter(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements
@@ -2965,7 +2965,7 @@ class AnimatedPlotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements
