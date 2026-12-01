@@ -546,3 +546,11 @@ def test_seeded_component(serialiser):
     new_component = serialiser.loads(serialiser.dumps(component))
     assert new_component.random_state is new_component.seed
     assert np.array_equal(new_component.sample(), component.sample())
+
+
+def test_ordered_set(serialiser):
+    from ...types.orderedset import OrderedSet
+    instance = OrderedSet([3, "a", 2, 1.5])
+    new_instance = serialiser.loads(serialiser.dumps(instance))
+    assert isinstance(new_instance, OrderedSet)
+    assert list(new_instance) == [3, "a", 2, 1.5]
