@@ -5,6 +5,7 @@ import numpy as np
 from .sensor import Sensor
 from ..base import Property
 from ..types.detection import TrueDetection
+from ..types.orderedset import OrderedSet
 from ..types.groundtruth import GroundTruthState
 from ..models.measurement.gas import IsotropicPlume
 from ..types.numeric import Probability
@@ -62,7 +63,7 @@ class GasIntensitySensor(Sensor):
 
         measurement_model = self.measurement_model
 
-        detections = set()
+        detections = OrderedSet()
         for truth in ground_truths:
             measurement_vector = measurement_model.function(truth, noise=noise, **kwargs)
 

@@ -8,7 +8,6 @@ import graphviz
 import numpy as np
 import networkx as nx
 import pydot
-from ordered_set import OrderedSet
 
 from .edge import Edges, DataPiece, Edge
 from .node import Node, SensorNode, RepeaterNode, FusionNode
@@ -16,6 +15,7 @@ from ._functions import _default_label_gen
 from ..base import Base, Property
 from ..types.detection import TrueDetection, Clutter
 from ..types.groundtruth import GroundTruthPath
+from ..types.orderedset import OrderedSet
 
 
 class Architecture(Base):
@@ -510,7 +510,7 @@ class Architecture(Base):
                 current_ground_truths.add(available_gtp)
 
         for sensor_node in self.sensor_nodes:
-            all_detections[sensor_node] = set()
+            all_detections[sensor_node] = OrderedSet()
             for detection in sensor_node.sensor.measure(current_ground_truths, noise, **kwargs):
                 all_detections[sensor_node].add(detection)
 

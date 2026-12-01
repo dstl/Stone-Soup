@@ -7,6 +7,7 @@ from scipy.optimize import linear_sum_assignment
 from .base import DataAssociator
 from ..base import Property
 from ..hypothesiser import Hypothesiser
+from ..types.orderedset import OrderedSet
 from ..types.hypothesis import SingleDistanceHypothesis, SingleHypothesis, \
     JointHypothesis, ProbabilityHypothesis
 
@@ -71,9 +72,9 @@ class NearestNeighbour(DataAssociator):
         hypotheses = self.generate_hypotheses(tracks, detections, timestamp, **kwargs)
 
         # Only associate tracks with one or more hypotheses
-        associate_tracks = {track
-                            for track, track_hypotheses in hypotheses.items()
-                            if track_hypotheses}
+        associate_tracks = OrderedSet(track
+                                      for track, track_hypotheses in hypotheses.items()
+                                      if track_hypotheses)
 
         associations = {}
         associated_measurements = set()
@@ -236,9 +237,10 @@ class GNNWith2DAssignment(DataAssociator):
         # Store associations for undetected/missed tracks
         # NOTE: It is assumed that if a track is undetected/missed, then it
         #       will only have a single missed detection hypothesis
-        for track in hypotheses.keys() - set(detected_tracks):
-            if hypotheses[track]:
-                associations[track] = hypotheses[track][0]
+        detected_tracks_set = set(detected_tracks)
+        for track, track_hypotheses in hypotheses.items():
+            if track not in detected_tracks_set and track_hypotheses:
+                associations[track] = track_hypotheses[0]
 
         # No need to perform data association if all tracks are missed
         if not detected_tracks:

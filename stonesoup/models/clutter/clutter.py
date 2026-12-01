@@ -10,6 +10,7 @@ from ...random import RandomMixIn
 from ...types.groundtruth import GroundTruthState
 from ...types.array import StateVector, StateVectors
 from ...types.numeric import Probability
+from ...types.orderedset import OrderedSet
 from ...types.state import State
 
 
@@ -75,7 +76,7 @@ class ClutterModel(RandomMixIn, Model, ABC):
         # necessary to get the proper timestamp. If there is no
         # groundtruth return a set of no Clutter.
         if not ground_truths:
-            return set()
+            return OrderedSet()
         timestamp = next(iter(ground_truths)).timestamp
 
         rng = self._get_random_state(random_state)
@@ -85,7 +86,7 @@ class ClutterModel(RandomMixIn, Model, ABC):
             distribution = rng.uniform
 
         # Generate the clutter for this time step
-        clutter = set()
+        clutter = OrderedSet()
         for _ in range(poisson.rvs(self.clutter_rate, random_state=rng)):
             # Call the distribution function to generate a random vector in the space
             random_vector = np.array([distribution(*arg) for arg in self.dist_params])

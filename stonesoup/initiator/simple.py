@@ -12,6 +12,7 @@ from ..random import RandomMixIn
 from ..types.hypothesis import SingleHypothesis
 from ..types.mixture import GaussianMixture
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..types.state import State, GaussianState, ParticleState, TaggedWeightedGaussianState, \
     ASDGaussianState, EnsembleState
 from ..types.track import Track
@@ -58,7 +59,7 @@ class SinglePointInitiator(GaussianInitiator):
             A list of new tracks with an initial :class:`~.GaussianState`
         """
 
-        tracks = set()
+        tracks = OrderedSet()
         for detection in detections:
             measurement_prediction = self.updater.predict_measurement(
                 self.prior_state, detection.measurement_model)
@@ -95,7 +96,7 @@ class SinglePointMeasurementInitiator(SinglePointInitiator):
             A list of new tracks with an initial :class:`~.GaussianState`
         """
 
-        tracks = set()
+        tracks = OrderedSet()
         for detection in detections:
             if detection.measurement_model is not None:
                 measurement_model = detection.measurement_model
@@ -175,7 +176,7 @@ class SimpleMeasurementInitiator(GaussianInitiator):
                 "diag_load value can't be less than 0.0")
 
     def initiate(self, detections, timestamp, **kwargs):
-        tracks = set()
+        tracks = OrderedSet()
 
         for detection in detections:
             if detection.measurement_model is not None:
@@ -272,18 +273,19 @@ class MultiMeasurementInitiator(GaussianInitiator):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.holding_tracks = set()
+        self.holding_tracks = OrderedSet()
         if self.initiator is None:
             self.initiator = SimpleMeasurementInitiator(self.prior_state, self.measurement_model)
 
     def initiate(self, detections, timestamp, **kwargs):
-        sure_tracks = set()
+        sure_tracks = OrderedSet()
 
         associated_detections = set()
 
         if self.skip_non_reversible:
-            detections = {det for det in detections
-                          if isinstance(det.measurement_model, (ReversibleModel, LinearModel))}
+            detections = OrderedSet(
+                det for det in detections
+                if isinstance(det.measurement_model, (ReversibleModel, LinearModel)))
 
         if self.holding_tracks:
             associations = self.data_associator.associate(

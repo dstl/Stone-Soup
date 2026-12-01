@@ -77,39 +77,52 @@ def test_kalman_tracker():
     check_set_order_independence(run)
 
 
-@pytest.mark.xfail(strict=True, reason="Detections, tracks and initiated tracks held in sets")
-def test_particle_tracker():
+def _particle_tracker(detector, measurement_model):
     from ..dataassociator.neighbour import GNNWith2DAssignment
     from ..deleter.time import UpdateTimeStepsDeleter
     from ..hypothesiser.distance import DistanceHypothesiser
-    from ..initiator.simple import SinglePointInitiator, GaussianParticleInitiator
+    from ..initiator.simple import (
+        SinglePointMeasurementInitiator, GaussianParticleInitiator)
     from ..measures import Euclidean
     from ..predictor.particle import ParticlePredictor
     from ..resampler.particle import SystematicResampler
     from ..tracker.simple import MultiTargetTracker
     from ..updater.particle import ParticleUpdater
 
+    predictor = ParticlePredictor(_transition_model())
+    updater = ParticleUpdater(measurement_model, resampler=SystematicResampler(seed=5))
+    associator = GNNWith2DAssignment(DistanceHypothesiser(
+        predictor, updater, Euclidean(), missed_distance=10))
+    initiator = GaussianParticleInitiator(
+        SinglePointMeasurementInitiator(
+            GaussianState([[0], [0], [0], [0]], np.diag([100, 4, 100, 4])), measurement_model),
+        number_particles=100, seed=6)
+    return MultiTargetTracker(
+        initiator, UpdateTimeStepsDeleter(3), detector, associator, updater)
+
+
+def test_particle_tracker():
     def run():
         measurement_model = LinearGaussian(4, (0, 2), np.eye(2), seed=4)
-        predictor = ParticlePredictor(_transition_model())
-        updater = ParticleUpdater(measurement_model, resampler=SystematicResampler(seed=5))
-        associator = GNNWith2DAssignment(DistanceHypothesiser(
-            predictor, updater, Euclidean(), missed_distance=10))
-        initiator = GaussianParticleInitiator(
-            SinglePointInitiator(
-                GaussianState([[0], [0], [0], [0]], np.diag([100, 4, 100, 4])),
-                measurement_model),
-            number_particles=100, seed=6)
-        tracker = MultiTargetTracker(
-            initiator, UpdateTimeStepsDeleter(3), _detections(measurement_model), associator,
-            updater)
+        tracker = _particle_tracker(_detections(measurement_model), measurement_model)
         return [_vectors(tracks) for _, tracks in tracker]
 
     check_set_order_independence(run)
 
 
+def _seed_measurement_models(detector, seed=30):
+    """Seed detections' measurement models (as sensor generated models aren't), so that noise
+    added in particle measurement prediction is seeded."""
+    random_state = np.random.RandomState(seed)
+    for time, detections in detector:
+        for detection in detections:
+            detection.measurement_model.seed = random_state
+        yield time, detections
+
+
+@pytest.mark.parametrize('with_tracker', [False, True], ids=['detections', 'tracker'])
 @pytest.mark.parametrize('n_platforms', [1, 2])
-def test_platform_sensors(n_platforms):
+def test_platform_sensors(n_platforms, with_tracker):
     from ..models.clutter import ClutterModel
     from ..platform import FixedPlatform
     from ..sensor.radar.radar import RadarBearingRange
@@ -128,6 +141,10 @@ def test_platform_sensors(n_platforms):
                 states=[State(StateVector([10. * i, 0, 0, 0]), timestamp=START)],
                 position_mapping=(0, 2), sensors=[radar]))
         simulator = PlatformDetectionSimulator(_groundtruth(), platforms=platforms)
-        return [_vectors(detections) for _, detections in simulator]
+        if not with_tracker:
+            return [_vectors(detections) for _, detections in simulator]
+        tracker = _particle_tracker(
+            _seed_measurement_models(simulator), platforms[0].sensors[0].measurement_model)
+        return [_vectors(tracks) for _, tracks in tracker]
 
     check_set_order_independence(run)

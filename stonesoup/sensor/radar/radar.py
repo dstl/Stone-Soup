@@ -24,6 +24,7 @@ from ...types.angle import Angle
 from ...types.detection import TrueDetection
 from ...types.groundtruth import GroundTruthState
 from ...types.numeric import Probability
+from ...types.orderedset import OrderedSet
 
 
 class RadarBearingRange(VisibilityInformed2DSensor):
@@ -186,7 +187,7 @@ class RadarRotatingBearingRange(RadarBearingRange):
                 self.timestamp = next(iter(ground_truths)).timestamp
             except StopIteration:
                 # No ground truths to get timestamp from
-                return set()
+                return OrderedSet()
 
         return super().measure(ground_truths, noise, **kwargs)
 
@@ -266,7 +267,7 @@ class RadarRotatingBearing(RadarBearing):
                 self.timestamp = next(iter(ground_truths)).timestamp
             except StopIteration:
                 # No ground truths to get timestamp from
-                return set()
+                return OrderedSet()
 
         return super().measure(ground_truths, noise, **kwargs)
 
@@ -408,7 +409,7 @@ class RadarRotatingElevationBearingRange(RadarElevationBearingRange):
                 self.timestamp = next(iter(ground_truths)).timestamp
             except StopIteration:
                 # No ground truths to get timestamp from
-                return set()
+                return OrderedSet()
 
         return super().measure(ground_truths, noise, **kwargs)
 
@@ -840,7 +841,7 @@ class AESARadar(RandomMixIn, Sensor):
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
                 random_state=None, **kwargs) -> set[TrueDetection]:
 
-        detections = set()
+        detections = OrderedSet()
         rng = self._get_random_state(random_state)
         model_kwargs = {'random_state': rng} if random_state is not None else {}
 

@@ -7,6 +7,7 @@ from ..random import RandomMixIn
 from ..sensor.sensor import Sensor
 from ..types.array import StateVector
 from ..types.detection import TrueCategoricalDetection
+from ..types.orderedset import OrderedSet
 
 
 class HMMSensor(RandomMixIn, Sensor):
@@ -56,7 +57,7 @@ class HMMSensor(RandomMixIn, Sensor):
             from.
         """
 
-        detections = set()
+        detections = OrderedSet()
         rng = self._get_random_state(random_state)
         if random_state is not None:
             kwargs['random_state'] = rng
