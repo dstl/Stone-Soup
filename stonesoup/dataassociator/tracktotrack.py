@@ -1,12 +1,11 @@
 from operator import attrgetter
 
-from ordered_set import OrderedSet
-
 from ..base import Property
 from ..measures import Euclidean, EuclideanWeighted, Measure
 from ..measures.base import TrackMeasure
 from ..types.association import Association, AssociationSet, TimeRangeAssociation
 from ..types.groundtruth import GroundTruthPath
+from ..types.orderedset import OrderedSet
 from ..types.time import TimeRange
 from ..types.track import Track
 from ._assignment import multidimensional_deconfliction

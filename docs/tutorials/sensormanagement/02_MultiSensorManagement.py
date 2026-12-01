@@ -50,7 +50,6 @@
 # imports are required.
 
 import numpy as np
-from ordered_set import OrderedSet
 from datetime import datetime, timedelta
 
 start_time = datetime.now().replace(microsecond=0)
@@ -58,6 +57,7 @@ start_time = datetime.now().replace(microsecond=0)
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \
     ConstantVelocity
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
+from stonesoup.types.orderedset import OrderedSet
 
 # %%
 # Generate ground truths
@@ -305,9 +305,10 @@ data_associator = GNNWith2DAssignment(hypothesiser)
 # :meth:`choose_actions()` from the :class:`~.RandomSensorManager`. This returns a mapping
 # of sensors to actions where actions are a :class:`~.ChangeDwellAction`, selected at random.
 
-from ordered_set import OrderedSet
 from collections import defaultdict
 import copy
+
+from stonesoup.types.orderedset import OrderedSet
 
 sensor_history_A = defaultdict(dict)
 for timestep in timesteps[1:]:

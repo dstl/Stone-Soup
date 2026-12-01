@@ -1,6 +1,5 @@
 import numpy as np
 from datetime import datetime, timedelta
-from ordered_set import OrderedSet
 from collections import defaultdict
 import copy
 
@@ -10,6 +9,7 @@ from ...types.array import StateVector, StateVectors
 from ...types.state import GaussianState, ParticleState, State
 from ...types.angle import Angle
 from ...types.track import Track
+from ...types.orderedset import OrderedSet
 from ...sensor.radar import RadarRotatingBearingRange
 from ...sensor.action.dwell_action import ChangeDwellAction
 from ...sensormanager import RandomSensorManager, BruteForceSensorManager, GreedySensorManager

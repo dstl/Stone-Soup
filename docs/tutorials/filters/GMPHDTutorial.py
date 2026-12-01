@@ -109,7 +109,7 @@ from matplotlib import pyplot as plt
 plt.rcParams['figure.figsize'] = (14, 12)
 # Other general imports
 import numpy as np
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 from datetime import datetime, timedelta
 start_time = datetime.now()
 

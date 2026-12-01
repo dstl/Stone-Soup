@@ -32,9 +32,10 @@
 # ^^^^^^^^^^^^^^
 
 from datetime import datetime, timedelta
-from ordered_set import OrderedSet
 import numpy as np
 import random
+
+from stonesoup.types.orderedset import OrderedSet
 
 # %%
 # 1 - Ground Truth

@@ -1,12 +1,12 @@
 import uuid
 
 import numpy as np
-from ordered_set import OrderedSet
 from scipy.spatial import KDTree
 from scipy.linalg import pinv
 
 from ..base import Property
 from .base import MixtureReducer
+from ..types.orderedset import OrderedSet
 from ..types.state import TaggedWeightedGaussianState, WeightedGaussianState, GaussianState
 from ..measures import SquaredMahalanobis
 from operator import attrgetter

@@ -1,7 +1,6 @@
 import copy
 from collections import defaultdict
 import pytest
-from ordered_set import OrderedSet
 import numpy as np
 
 try:
@@ -20,6 +19,7 @@ from ...measures import Mahalanobis
 from ...dataassociator.neighbour import GNNWith2DAssignment
 from ...sensor.radar.radar import RadarRotatingBearingRange
 from ...sensor.action.dwell_action import ChangeDwellAction
+from ...types.orderedset import OrderedSet
 
 
 def test_optuna_manager(params):
