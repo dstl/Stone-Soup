@@ -445,7 +445,9 @@ def test_measurement_model(initiator):
     ),
 ], ids=['SinglePoint', 'LinearMeasurement'])
 def test_gaussian_particle(gaussian_initiator):
-    particle_initiator = GaussianParticleInitiator(gaussian_initiator)
+    # Particles are sampled, so use enough that the mean and covariance tolerances below are not
+    # exceeded by chance
+    particle_initiator = GaussianParticleInitiator(gaussian_initiator, number_particles=2000)
 
     timestamp = datetime.datetime.now()
     detections = [Detection(np.array([[5]]), timestamp),
