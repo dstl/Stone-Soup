@@ -35,7 +35,7 @@ class CBORDetectionReader(CBORReader, DetectionReader):
     @BufferedGenerator.generator_method
     def detections_gen(self):
         for time, document in self.data_gen():
-            yield time, OrderedSet(document.get('detections', ()))
+            yield time, document.get('detections', OrderedSet())
 
 
 class CBORGroundTruthReader(CBORReader, GroundTruthReader):
@@ -68,7 +68,7 @@ class CBORSensorDataReader(CBORReader, SensorDataReader):
     @BufferedGenerator.generator_method
     def sensor_data_gen(self):
         for time, document in self.data_gen():
-            yield time, OrderedSet(document.get('sensor_data', ()))
+            yield time, document.get('sensor_data', OrderedSet())
 
 
 class CBORTrackReader(CBORReader, Tracker):

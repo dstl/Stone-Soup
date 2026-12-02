@@ -32,7 +32,7 @@ class YAMLDetectionReader(YAMLReader, DetectionReader):
     @BufferedGenerator.generator_method
     def detections_gen(self):
         for time, document in self.data_gen():
-            yield time, OrderedSet(document.get('detections', ()))
+            yield time, document.get('detections', OrderedSet())
 
 
 class YAMLGroundTruthReader(YAMLReader, GroundTruthReader):
@@ -65,7 +65,7 @@ class YAMLSensorDataReader(YAMLReader, SensorDataReader):
     @BufferedGenerator.generator_method
     def sensor_data_gen(self):
         for time, document in self.data_gen():
-            yield time, OrderedSet(document.get('sensor_data', ()))
+            yield time, document.get('sensor_data', OrderedSet())
 
 
 class YAMLTrackReader(YAMLReader, Tracker):

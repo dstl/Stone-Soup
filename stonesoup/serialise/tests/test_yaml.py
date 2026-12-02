@@ -382,3 +382,10 @@ def test_ordered_set(base, serialised_file):
     new_instance = serialised_file.load(serialised_file.dumps([instance, shared]))[0]
     assert isinstance(new_instance, OrderedSet)
     assert list(new_instance)[:2] == [3, "a"] and list(new_instance)[3] == 1.5
+
+
+def test_set_order(serialised_file):
+    from ...types.orderedset import OrderedSet
+    loaded = serialised_file.load("!!set {c: null, a: null, b: null}")
+    assert isinstance(loaded, OrderedSet)
+    assert list(loaded) == ['c', 'a', 'b']

@@ -89,6 +89,8 @@ def init_typ(yaml):
     # OrderedSet
     yaml.representer.add_representer(OrderedSet, ordered_set_to_yaml)
     yaml.constructor.add_constructor(yaml_tag(OrderedSet), ordered_set_from_yaml)
+    # Load sets as OrderedSet, keeping order in file
+    yaml.constructor.add_constructor('tag:yaml.org,2002:set', set_from_yaml)
     # Probability
     yaml.representer.add_representer(Probability, probability_to_yaml)
     yaml.constructor.add_constructor(yaml_tag(Probability), probability_from_yaml)
@@ -336,3 +338,9 @@ def ordered_set_to_yaml(representer, node):
 def ordered_set_from_yaml(constructor, node):
     """Convert YAML to OrderedSet"""
     return OrderedSet(constructor.construct_sequence(node, deep=True))
+
+
+def set_from_yaml(constructor, node):
+    """Convert YAML set to OrderedSet, keeping the order in the file"""
+    return OrderedSet(constructor.construct_object(key_node, deep=True)
+                      for key_node, _ in node.value)

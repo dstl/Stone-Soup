@@ -19,6 +19,7 @@ from ...tests.test_random import RandomComponent  # noqa: E402
 from ...types.angle import Angle, Bearing, Elevation, Longitude, Latitude  # noqa: E402
 from ...types.array import Matrix, StateVector, StateVectors, CovarianceMatrix  # noqa: E402
 from ...types.numeric import Probability  # noqa: E402
+from ...types.orderedset import OrderedSet  # noqa: E402
 from ...types.state import GaussianState, ParticleState  # noqa: E402
 from ...types.track import Track  # noqa: E402
 
@@ -250,7 +251,8 @@ def test_path(serialiser):
 def test_sets(serialiser):
     tracks = {Track([GaussianState([1, 2], np.eye(2))]), Track()}
     new_tracks = serialiser.loads(serialiser.dumps({'tracks': tracks}))['tracks']
-    assert isinstance(new_tracks, set)
+    assert isinstance(new_tracks, OrderedSet)  # Mutable, keeping order
+    assert [track.id for track in new_tracks] == [track.id for track in tracks]
     assert {len(track) for track in new_tracks} == {0, 1}
     for track in new_tracks:
         assert isinstance(track.states, list)  # Not immutable tuple
@@ -554,3 +556,10 @@ def test_ordered_set(serialiser):
     new_instance = serialiser.loads(serialiser.dumps(instance))
     assert isinstance(new_instance, OrderedSet)
     assert list(new_instance) == [3, "a", 2, 1.5]
+
+
+def test_set_order(serialiser):
+    from ...types.orderedset import OrderedSet
+    loaded = serialiser.loads(cbor2.dumps(cbor2.CBORTag(258, ['c', 'a', 'b'])))
+    assert isinstance(loaded, OrderedSet)
+    assert list(loaded) == ['c', 'a', 'b']

@@ -206,8 +206,9 @@ class CBOR:
         self._semantic_decoders = {
             TAG_OBJECT: self._decode_object,
             TAG_MULTI_DIM_ARRAY: _decode_multi_dim_array,
-            # Avoid set contents being decoded as immutable (e.g. Track states as tuple)
-            TAG_SET: lambda value, immutable: frozenset(value) if immutable else set(value),
+            # Avoid set contents being decoded as immutable (e.g. Track states as tuple), and
+            # keep order of sets as stored
+            TAG_SET: lambda value, immutable: frozenset(value) if immutable else OrderedSet(value),
         }
         for tag, dtype in _TYPED_ARRAY_TAGS.items():
             self._semantic_decoders[tag] = (
