@@ -956,3 +956,24 @@ def test_basin_hopping_sensor_manager_seeding():
             {_seeding_sensor(time_start)}, reward_function=reward_function, n_iter=5, seed=seed),
         lambda sensor_manager, random_state: _seeding_dwell_targets(
             sensor_manager, time_start, random_state))
+
+
+def test_multi_update_kld_seeding():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    sensor = _seeding_sensor(time_start)
+    timestamp = time_start + timedelta(seconds=1)
+    rng = np.random.default_rng(42)
+    track = Track([ParticleState(
+        StateVectors(rng.multivariate_normal(
+            [10, 0, 0, 0], np.diag([1, 0.1, 1, 0.1]), size=100).T),
+        weight=np.full(100, 1/100), timestamp=timestamp)])
+    updater = ParticleUpdater(measurement_model=None)
+
+    check_seeding(
+        # No measurement noise, so only the reward function's resampling is random. Two updates,
+        # so the sum of their divergences doesn't depend on (set) iteration order
+        lambda seed: MultiUpdateExpectedKLDivergence(
+            updater=updater, updates_per_track=2, measurement_noise=False, seed=seed),
+        lambda reward_function, random_state: reward_function(
+            {sensor: []}, {track}, timestamp, random_state=random_state))

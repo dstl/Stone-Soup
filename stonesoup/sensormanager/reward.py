@@ -12,6 +12,7 @@ from ..platform import Platform
 from ..predictor import Predictor
 from ..predictor.kalman import KalmanPredictor
 from ..predictor.particle import ParticlePredictor
+from ..random import RandomMixIn
 from ..resampler.particle import SystematicResampler
 from ..sensor.sensor import Sensor
 from ..sensormanager.action import Action, Actionable
@@ -313,7 +314,8 @@ class ExpectedKLDivergence(RewardFunction):
 
         sensor_detections = self._generate_detections(predicted_tracks,
                                                       predicted_sensors,
-                                                      timestamp=metric_time)
+                                                      timestamp=metric_time,
+                                                      **kwargs)
         det_count = 0
         for sensor, detections in sensor_detections.items():
 
@@ -342,7 +344,7 @@ class ExpectedKLDivergence(RewardFunction):
         else:
             return kld
 
-    def _generate_detections(self, predicted_tracks, sensors, timestamp=None):
+    def _generate_detections(self, predicted_tracks, sensors, timestamp=None, **kwargs):
 
         all_detections = {}
 
@@ -379,7 +381,7 @@ class ExpectedKLDivergence(RewardFunction):
         return all_detections
 
 
-class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
+class MultiUpdateExpectedKLDivergence(RandomMixIn, ExpectedKLDivergence):
     """A reward function that implements the Kullback-Leibler divergence
     for quantifying relative information gain between actions taken by
     a sensor or group of sensors.
@@ -390,6 +392,10 @@ class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
     subsample with length specified by the user. Updates are generated for each of
     these measurements and the Kullback-Leibler divergence calculated for each
     of them.
+
+    The subsample is drawn with a :class:`~.SystematicResampler`, using this reward function's
+    random state, set by :attr:`seed` or a ``random_state`` keyword argument when called (see
+    :mod:`stonesoup.random`).
     """
 
     predictor: ParticlePredictor = Property(default=None,
@@ -421,17 +427,20 @@ class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
             raise ValueError(f'updates_per_track = {self.updates_per_track}. This reward '
                              f'function only accepts >= 2')
 
-    def _generate_detections(self, predicted_tracks, sensors, timestamp=None):
+    def _generate_detections(self, predicted_tracks, sensors, timestamp=None,
+                             random_state=None, **kwargs):
 
         detections = {}
         all_detections = {}
         resampler = SystematicResampler()
+        rng = self._get_random_state(random_state)
 
         for sensor in sensors:
             for predicted_track in predicted_tracks:
 
                 measurement_sources = resampler.resample(predicted_track[-1],
-                                                         nparts=self.updates_per_track)
+                                                         nparts=self.updates_per_track,
+                                                         random_state=rng)
                 tmp_detections = set()
                 for state in measurement_sources.state_vector:
                     tmp_detections.update(
