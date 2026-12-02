@@ -176,3 +176,33 @@ def test_detection_reader(tmp_path):
         return [_vectors(tracks) for _, tracks in tracker]
 
     check_set_order_independence(run)
+
+
+def test_sensor_manager():
+    from ..sensor.radar import RadarRotatingBearingRange
+    from ..sensormanager import RandomSensorManager
+    from ..types.array import StateVector
+    from ..types.orderedset import OrderedSet
+
+    def run():
+        sensors = []
+        for i in range(3):
+            sensor = RadarRotatingBearingRange(
+                position_mapping=(0, 2), noise_covar=np.eye(2),
+                position=np.array([[10. * i], [0]]),
+                ndim_state=4, rpm=60, fov_angle=np.radians(30), dwell_centre=StateVector([0.0]),
+                max_range=100, resolution=np.radians(10))
+            sensor.timestamp = START
+            sensors.append(sensor)
+        sensor_manager = RandomSensorManager(OrderedSet(sensors), seed=1)
+        dwell_centres = []
+        for step in range(1, 4):
+            timestamp = START + datetime.timedelta(seconds=step)
+            for config in sensor_manager.choose_actions(set(), timestamp):
+                for sensor, actions in config.items():
+                    sensor.add_actions(actions)
+                    sensor.act(timestamp)
+            dwell_centres.append([float(sensor.dwell_centre[0, 0]) for sensor in sensors])
+        return dwell_centres
+
+    check_set_order_independence(run)
