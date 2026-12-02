@@ -17,6 +17,7 @@ from ..smoother import Smoother
 from ..types.track import Track
 from ..types.hypothesis import SingleHypothesis
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 
 
 class PMHTTracker(Tracker):
@@ -67,7 +68,7 @@ class PMHTTracker(Tracker):
         super().__init__(*args, **kwargs)
 
         # Initiate tracks from initial priors
-        self._tracks = set()
+        self._tracks = OrderedSet()
         for init_prior in self.init_priors:
             this_track = Track()
             this_track.append(init_prior)

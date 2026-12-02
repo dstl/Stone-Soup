@@ -25,6 +25,7 @@ from ..types.track import Track
 from ..updater import Updater
 from ..updater.kalman import ExtendedKalmanUpdater
 from ..updater.particle import ParticleUpdater
+from ..types.orderedset import OrderedSet
 
 
 class RewardFunction(Base, ABC):
@@ -145,7 +146,7 @@ class UncertaintyRewardFunction(RewardFunction):
         # Reward value
         config_metric = 0
 
-        predicted_sensors = set()
+        predicted_sensors = OrderedSet()
         memo = {}
         # For each sensor/platform in the configuration
         for actionable, actions in config.items():
@@ -156,7 +157,7 @@ class UncertaintyRewardFunction(RewardFunction):
                 predicted_sensors.add(predicted_actionable)  # checks if it's a sensor
 
         # Create dictionary of predictions for the tracks in the configuration
-        predicted_tracks = set()
+        predicted_tracks = OrderedSet()
         for track in tracks:
             predicted_track = copy.copy(track)
             predicted_track.append(self.predictor.predict(predicted_track, timestamp=metric_time))
@@ -172,7 +173,7 @@ class UncertaintyRewardFunction(RewardFunction):
                 for predicted_track in predicted_tracks)
 
             detections_set = sensor.measure(
-                set(ground_truth_states.keys()), noise=self.measurement_noise)
+                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise)
 
             # Assumes one detection per track
             detections = {
@@ -285,7 +286,7 @@ class ExpectedKLDivergence(RewardFunction):
         kld = 0.
 
         memo = {}
-        predicted_sensors = set()
+        predicted_sensors = OrderedSet()
         # For each actionable in the configuration
         for actionable, actions in config.items():
             # Don't currently have an Actionable base for platforms hence either Platform or Sensor
@@ -299,7 +300,7 @@ class ExpectedKLDivergence(RewardFunction):
                     predicted_sensors.update(predicted_actionable.sensors)
 
         # Create dictionary of predictions for the tracks in the configuration
-        predicted_tracks = set()
+        predicted_tracks = OrderedSet()
         for track in tracks:
             predicted_track = copy.copy(track)
             if self.predictor:
@@ -357,7 +358,7 @@ class ExpectedKLDivergence(RewardFunction):
                 for predicted_track in predicted_tracks)
 
             detections_set = sensor.measure(
-                set(ground_truth_states.keys()), noise=self.measurement_noise)
+                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise)
 
             # Assumes one detection per track
             detections = {
@@ -432,7 +433,7 @@ class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
 
                 measurement_sources = resampler.resample(predicted_track[-1],
                                                          nparts=self.updates_per_track)
-                tmp_detections = set()
+                tmp_detections = OrderedSet()
                 for state in measurement_sources.state_vector:
                     tmp_detections.update(
                         sensor.measure({GroundTruthState(state,
@@ -490,7 +491,7 @@ class FOVInteractionRewardFunction(RewardFunction):
         """
         measure = Euclidean(self.sensor_mapping, self.target_mapping)
 
-        predicted_sensors = set()
+        predicted_sensors = OrderedSet()
         memo = {}
         # For each sensor/platform in the configuration
         for actionable, actions in config.items():
@@ -501,7 +502,7 @@ class FOVInteractionRewardFunction(RewardFunction):
                 predicted_sensors.add(predicted_actionable)  # checks if it's a sensor
 
         # Create dictionary of predictions for the tracks in the configuration
-        predicted_tracks = set()
+        predicted_tracks = OrderedSet()
         # This loops are not currently used for multiple tracks but are left in for future
         # compatibility with multiple targets
         for track in tracks:

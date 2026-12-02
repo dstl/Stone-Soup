@@ -206,3 +206,61 @@ def test_sensor_manager():
         return dwell_centres
 
     check_set_order_independence(run)
+
+
+def test_sensor_manager_multiple_action_generators():
+    from ..sensor.radar.radar import RadarRotatingElevationBearingRange
+    from ..sensormanager import RandomSensorManager
+    from ..types.array import StateVector
+
+    def run():
+        # Dwell and tilt action generators
+        sensor = RadarRotatingElevationBearingRange(
+            position_mapping=(0, 2, 4), noise_covar=np.eye(3), ndim_state=6,
+            position=np.array([[0], [0], [0]]), rpm=60, fov_angle=np.radians(30),
+            vertical_extent=np.radians(30), dwell_centre=StateVector([0.0]),
+            tilt_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+        sensor.timestamp = START
+        sensor_manager = RandomSensorManager([sensor], seed=1)
+        values = []
+        for step in range(1, 6):
+            timestamp = START + datetime.timedelta(seconds=step)
+            for config in sensor_manager.choose_actions(set(), timestamp):
+                for sensor_, actions in config.items():
+                    values.append(sorted(float(action.target_value) for action in actions))
+        return values
+
+    check_set_order_independence(run)
+
+
+def test_reward_function_measurement_noise():
+    from ..predictor.particle import ParticlePredictor
+    from ..sensor.radar import RadarRotatingBearingRange
+    from ..sensormanager.reward import ExpectedKLDivergence
+    from ..types.array import StateVector, StateVectors
+    from ..types.orderedset import OrderedSet
+    from ..types.state import ParticleState
+    from ..types.track import Track
+    from ..updater.particle import ParticleUpdater
+
+    def run():
+        sensor = RadarRotatingBearingRange(
+            position_mapping=(0, 2), noise_covar=np.diag([0.01, 1]), ndim_state=4,
+            position=np.array([[0], [0]]), rpm=60, fov_angle=np.radians(360),
+            dwell_centre=StateVector([0.0]), max_range=200, resolution=np.radians(10), seed=2)
+        sensor.timestamp = START
+        reward_function = ExpectedKLDivergence(
+            ParticlePredictor(_transition_model()), ParticleUpdater(None),
+            measurement_noise=True)
+        rng = np.random.default_rng(3)
+        tracks = OrderedSet(
+            Track([ParticleState(
+                StateVectors(rng.normal([[10. * i], [1], [5. * i], [1]], 1, (4, 50))),
+                weight=np.full(50, 1 / 50), timestamp=START)])
+            for i in range(1, 4))
+        timestamp = START + datetime.timedelta(seconds=1)
+        actions = next(iter(sensor.actions(timestamp)))
+        return [reward_function({sensor: [action]}, tracks, timestamp)
+                for action in list(actions)[:3]]
+
+    check_set_order_independence(run)

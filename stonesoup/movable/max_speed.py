@@ -6,6 +6,7 @@ from stonesoup.movable import FixedMovable
 from stonesoup.types.state import State
 
 from .action.move_position_action import MaxSpeedPositionActionGenerator
+from ..types.orderedset import OrderedSet
 
 
 class MaxSpeedActionableMovable(FixedMovable):
@@ -61,7 +62,7 @@ class MaxSpeedActionableMovable(FixedMovable):
         """
         if start_timestamp is None:
             start_timestamp = self.states[-1].timestamp
-        generators = set()
+        generators = OrderedSet()
         generators.add(self.generator(
             owner=self,
             attribute="position",

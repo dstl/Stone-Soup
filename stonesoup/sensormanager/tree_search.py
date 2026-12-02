@@ -10,6 +10,7 @@ import numpy as np
 from .base import SensorManager
 from ..base import Property
 from ..random import RandomMixIn
+from ..types.orderedset import OrderedSet
 
 
 class MCTSBestChildPolicyEnum(Enum):
@@ -333,7 +334,7 @@ class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
         reward_list.append(reward)
         updates_ = updates
 
-        tmp_sensors = set()
+        tmp_sensors = OrderedSet()
         for sensor, actions in copy.deepcopy(node['config']).items():
             sensor.add_actions(actions)
             sensor.act(node['timestamp'])
