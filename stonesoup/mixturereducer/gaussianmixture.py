@@ -161,6 +161,10 @@ class GaussianMixtureReducer(MixtureReducer):
         that fall with a distance threshold :attr:`merge_threshold` into
         a single component.
 
+        As in [1], the highest weighted component is merged with all remaining components
+        within :attr:`merge_threshold` of it, measured by squared Mahalanobis distance with
+        each component's covariance, and this repeated for the components remaining.
+
         Parameters
         ----------
         components_list : :class:`~.list`
@@ -172,16 +176,16 @@ class GaussianMixtureReducer(MixtureReducer):
             Merged components
 
         """
+        # Sort components by weight
+        components_list = sorted(components_list, key=attrgetter('weight'))
+        remaining_components = OrderedSet(components_list)
+
         if self.kdtree_max_distance is not None:
             tree = KDTree(
                 np.vstack([component.state_vector[:, 0]
                            for component in components_list]))
         else:
             tree = None
-
-        # Sort components by weight
-        remaining_components = OrderedSet(sorted(
-            components_list, key=attrgetter('weight')))
 
         merged_components = []
         final_merged_components = []
@@ -195,29 +199,29 @@ class GaussianMixtureReducer(MixtureReducer):
                 indexes = tree.query_ball_point(
                     best_component.state_vector.ravel(),
                     r=self.kdtree_max_distance)
-                matched_components = {components_list[i]
-                                      for i in indexes
-                                      if components_list[i] in remaining_components}
+                # In order of weight (as sorted), as without kdtree
+                candidate_components = [components_list[i]
+                                        for i in sorted(indexes)
+                                        if components_list[i] in remaining_components]
             else:
-                # Modifying list in loop, so copy used
-                matched_components = remaining_components.copy()
+                candidate_components = remaining_components
 
-            # Check for similar components against threshold
-            for component in matched_components:
-                # Calculate distance between component and best component
-                distance = measure(state1=component, state2=best_component)
-                # Merge if similar
-                if distance < self.merge_threshold:
-                    remaining_components.remove(component)
-                    best_component = self.merge_components(
-                        best_component, component
-                    )
+            # Find similar components, against the highest weighted component itself (not as
+            # components are merged into it), so which are merged doesn't depend on order
+            matched_components = [
+                component for component in candidate_components
+                if measure(state1=component, state2=best_component) < self.merge_threshold]
+
+            # Merge similar components, highest weight first
+            for component in reversed(matched_components):
+                remaining_components.remove(component)
+                best_component = self.merge_components(best_component, component)
             # Add potentially merged component to new mixture
             merged_components.append(best_component)
         if all(isinstance(component, TaggedWeightedGaussianState)
                for component in merged_components):
-            # Check for duplicate tags
-            components_tags = set(component.tag for component in merged_components)
+            # Check for duplicate tags (in order of first appearance, so not dependent on tags)
+            components_tags = OrderedSet(component.tag for component in merged_components)
             if len(components_tags) != len(merged_components):
                 # There are duplicate tags so assign
                 # new tags to the lower weighted shared ones
