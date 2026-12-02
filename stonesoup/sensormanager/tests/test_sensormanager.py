@@ -939,3 +939,20 @@ def test_mcts_sensor_manager_seeding(sensor_manager_class, kwargs):
             seed=seed, **kwargs),
         lambda sensor_manager, random_state: _seeding_dwell_targets(
             sensor_manager, time_start, random_state))
+
+
+def test_basin_hopping_sensor_manager_seeding():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+
+    def reward_function(config, tracks, timestamp):
+        # Several local optima, so result depends on random hops
+        value = sum(float(action.target_value)
+                    for actions in config.values() for action in actions)
+        return np.sin(5 * value) + 0.1 * value
+
+    check_seeding(
+        lambda seed: OptimizeBasinHoppingSensorManager(
+            {_seeding_sensor(time_start)}, reward_function=reward_function, n_iter=5, seed=seed),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state))

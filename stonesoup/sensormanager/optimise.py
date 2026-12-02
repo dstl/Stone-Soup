@@ -6,15 +6,17 @@ from scipy.optimize import brute, basinhopping, fmin
 
 from . import BruteForceSensorManager
 from ..base import Property
+from ..random import RandomMixIn
 
 
 class _OptimizeSensorManager(BruteForceSensorManager):
 
     @abstractmethod
-    def _optimiser(self, optimise_func, all_action_generators):
+    def _optimiser(self, optimise_func, all_action_generators, random_state=None):
         raise NotImplementedError
 
-    def choose_actions(self, tracks, timestamp, nchoose=1, return_reward=False, **kwargs):
+    def choose_actions(self, tracks, timestamp, nchoose=1, return_reward=False,
+                       random_state=None, **kwargs):
         if nchoose > 1:
             raise ValueError("Can only return best result (nchoose=1)")
         all_action_generators = dict()
@@ -36,7 +38,7 @@ class _OptimizeSensorManager(BruteForceSensorManager):
             config = config_from_x(x)
             return -self.reward_function(config, tracks, timestamp)
 
-        best_x = self._optimiser(optimise_func, all_action_generators)
+        best_x = self._optimiser(optimise_func, all_action_generators, random_state=random_state)
         config = config_from_x(best_x)
         if return_reward:
             reward = self.reward_function(config, tracks, timestamp)
@@ -84,7 +86,7 @@ class OptimizeBruteSensorManager(_OptimizeSensorManager):
                           doc="Set to True to print convergence messages from the finish "
                               "callable.")
 
-    def _optimiser(self, optimise_func, all_action_generators):
+    def _optimiser(self, optimise_func, all_action_generators, random_state=None):
         ranges = [
             (float(gen.min), float(gen.max))
             for gens in all_action_generators.values()
@@ -127,7 +129,7 @@ class OptimizeBruteSensorManager(_OptimizeSensorManager):
             return self.full_output
 
 
-class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
+class OptimizeBasinHoppingSensorManager(RandomMixIn, _OptimizeSensorManager):
     """
     A sensor manager built around the SciPy :meth:`optimize.basinhopping` method.
     The sensor manager
@@ -162,11 +164,14 @@ class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
                                       'remains the same '
                                       'for this number of iterations.')
 
-    def _optimiser(self, optimise_func, all_action_generators):
+    def _optimiser(self, optimise_func, all_action_generators, random_state=None):
         initial_values = [
             float(gen.initial_value)
             for gens in all_action_generators.values()
             for gen in gens]
+        rng = self._get_random_state(random_state)
+        # SciPy's `rng` only accepts a Generator; legacy `seed` a RandomState
+        rng_kwargs = {'rng': rng} if isinstance(rng, np.random.Generator) else {'seed': rng}
         result = basinhopping(func=optimise_func,
                               x0=initial_values,
                               niter=self.n_iter,  # was 50
@@ -174,5 +179,6 @@ class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
                               stepsize=self.stepsize,  # was 1
                               interval=self.interval,
                               disp=self.disp,
-                              niter_success=self.niter_success)
+                              niter_success=self.niter_success,
+                              **rng_kwargs)
         return np.atleast_1d(result.x)
