@@ -83,7 +83,7 @@ class Architecture(Base):
         """
         if node not in self.all_nodes:
             raise ValueError("Node not in this architecture")
-        recipients = set()
+        recipients = OrderedSet()
         for other in self.all_nodes:
             if (node, other) in self.edges.edge_list:
                 recipients.add(other)
@@ -110,7 +110,7 @@ class Architecture(Base):
         """
         if node not in self.all_nodes:
             raise ValueError("Node not in this architecture")
-        senders = set()
+        senders = OrderedSet()
         for other in self.all_nodes:
             if (other, node) in self.edges.edge_list:
                 senders.add(other)
@@ -149,7 +149,7 @@ class Architecture(Base):
         set
             Set of nodes that have no recipients.
         """
-        top_nodes = set()
+        top_nodes = OrderedSet()
         for node in self.all_nodes:
             if len(self.recipients(node)) == 0:
                 top_nodes.add(node)
@@ -171,7 +171,7 @@ class Architecture(Base):
         int
             Number of leaf nodes that are connected to a given node.
         """
-        node_leaves = set()
+        node_leaves = OrderedSet()
         for leaf_node in self.leaf_nodes:
             if node == leaf_node:
                 return 1
@@ -193,7 +193,7 @@ class Architecture(Base):
         set
             Set of all leaf nodes that exist in the Architecture.
         """
-        leaf_nodes = set()
+        leaf_nodes = OrderedSet()
         for node in self.all_nodes:
             if len(self.senders(node)) == 0:
                 # This must be a leaf node
@@ -214,7 +214,7 @@ class Architecture(Base):
         set
             Set of all nodes in the Architecture.
         """
-        return set(self.di_graph.nodes)
+        return OrderedSet(self.di_graph.nodes)
 
     @property
     def sensor_nodes(self):
@@ -226,7 +226,7 @@ class Architecture(Base):
         set
             Set of nodes in the Architecture that have a Sensor.
         """
-        sensor_nodes = set()
+        sensor_nodes = OrderedSet()
         for node in self.all_nodes:
             if isinstance(node, SensorNode):
                 sensor_nodes.add(node)
@@ -242,7 +242,7 @@ class Architecture(Base):
         set
             Set of nodes in the Architecture that perform data fusion.
         """
-        fusion = set()
+        fusion = OrderedSet()
         for node in self.all_nodes:
             if isinstance(node, FusionNode):
                 fusion.add(node)
@@ -259,7 +259,7 @@ class Architecture(Base):
             Set of nodes in the Architecture whose only role is to link two other nodes together.
         """
 
-        repeater_nodes = set()
+        repeater_nodes = OrderedSet()
         for node in self.all_nodes:
             if isinstance(node, RepeaterNode):
                 repeater_nodes.add(node)

@@ -10,6 +10,7 @@ from .hypothesiser import Hypothesiser
 from .models.measurement.linear import LinearGaussian
 from .types.detection import Detection
 from .types.track import Track
+from .types.orderedset import OrderedSet
 
 
 class TrackStitcher(Base):
@@ -69,7 +70,7 @@ class TrackStitcher(Base):
                        int((max(track[-1].timestamp for track in tracks) -
                             start_time).total_seconds())):
             poss_tracks = []
-            poss_detections = set()
+            poss_detections = OrderedSet()
             for track in tracks:
                 timestamp = start_time + timedelta(seconds=n)
                 if (timestamp - self.search_window) <= track[-1].timestamp < timestamp:
@@ -104,7 +105,7 @@ class TrackStitcher(Base):
                             start_time).total_seconds()),
                        -1):
             poss_tracks = []
-            poss_detections = set()
+            poss_detections = OrderedSet()
             for track in tracks:
                 timestamp = start_time + timedelta(seconds=n)
                 if timestamp < track[0].timestamp <= (timestamp + self.search_window):
@@ -186,8 +187,8 @@ class TrackStitcher(Base):
         by the forward_predict and backward_predict functions.
         """
         x = self._make_prediction(tracks, start_time)
-        i_track_ids = set(x.keys())
-        j_track_ids = {id_ for combo in x.values() for id_ in combo if id_ is not None}
+        i_track_ids = OrderedSet(x.keys())
+        j_track_ids = OrderedSet(id_ for combo in x.values() for id_ in combo if id_ is not None)
         j_track_ids |= i_track_ids  # Space for missed hypotheses
 
         matrix_val = np.full((len(i_track_ids), len(j_track_ids)), np.inf)
@@ -247,7 +248,7 @@ class TrackStitcher(Base):
                 i += 1
                 continue
 
-        tracks = set(tracks)
+        tracks = OrderedSet(tracks)
         stitched_track_map = dict()
         for ids in combo:
             x = []

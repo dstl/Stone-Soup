@@ -8,6 +8,7 @@ from ..types.hypothesis import SingleHypothesis, CompositeHypothesis
 from ..types.state import CompositeState
 from ..types.track import Track
 from ..types.update import CompositeUpdate, Update
+from ..types.orderedset import OrderedSet
 
 
 class CompositeUpdateInitiator(Initiator):
@@ -46,7 +47,7 @@ class CompositeUpdateInitiator(Initiator):
         It is required that the sub-initiators initiate on a single measurement, in order for
         the individual sub-states of a track to be linked to one another."""
 
-        tracks = set()
+        tracks = OrderedSet()
 
         # Store sub-tracks for each composite detection
         detection_hyps_states = dict()
@@ -56,7 +57,7 @@ class CompositeUpdateInitiator(Initiator):
         for sub_state_index, sub_initiator in enumerate(self.sub_initiators):
 
             # Store all sub-detections produced from sub-state index
-            sub_state_detections = set()
+            sub_state_detections = OrderedSet()
 
             # Get all composite detections that have sub-detection for this index
             relevant_detections = dict()
