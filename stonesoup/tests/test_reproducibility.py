@@ -148,3 +148,31 @@ def test_platform_sensors(n_platforms, with_tracker):
         return [_vectors(tracks) for _, tracks in tracker]
 
     check_set_order_independence(run)
+
+
+def test_detection_reader(tmp_path):
+    import csv
+    from ..reader.generic import CSVDetectionReader
+
+    measurement_model = LinearGaussian(4, (0, 2), np.eye(2), seed=4)
+    path = tmp_path / 'detections.csv'
+    with path.open('w', newline='') as file:
+        writer = csv.writer(file)
+        writer.writerow(['x', 'y', 'time'])
+        for time, detections in _detections(measurement_model):
+            for vector in _vectors(detections):
+                writer.writerow([*vector, time.isoformat()])
+
+    def with_model(detector):
+        for time, detections in detector:
+            for detection in detections:
+                detection.measurement_model = measurement_model
+            yield time, detections
+
+    def run():
+        measurement_model.seed = 4  # Reset noise random state
+        reader = CSVDetectionReader(path, state_vector_fields=['x', 'y'], time_field='time')
+        tracker = _particle_tracker(with_model(reader), measurement_model)
+        return [_vectors(tracks) for _, tracks in tracker]
+
+    check_set_order_independence(run)

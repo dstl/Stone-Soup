@@ -5,6 +5,7 @@ from ..buffered_generator import BufferedGenerator
 from ..serialise import YAML
 from .base import DetectionReader, GroundTruthReader, SensorDataReader
 from ..tracker import Tracker
+from ..types.orderedset import OrderedSet
 from .file import FileReader
 
 
@@ -31,7 +32,7 @@ class YAMLDetectionReader(YAMLReader, DetectionReader):
     @BufferedGenerator.generator_method
     def detections_gen(self):
         for time, document in self.data_gen():
-            yield time, document.get('detections', set())
+            yield time, OrderedSet(document.get('detections', ()))
 
 
 class YAMLGroundTruthReader(YAMLReader, GroundTruthReader):
@@ -44,8 +45,8 @@ class YAMLGroundTruthReader(YAMLReader, GroundTruthReader):
     def groundtruth_paths_gen(self):
         paths = dict()
         for time, document in self.data_gen():
-            updated_paths = set()
-            for path in document.get('groundtruth_paths', set()):
+            updated_paths = OrderedSet()
+            for path in document.get('groundtruth_paths', ()):
                 if path.id in paths:
                     paths[path.id].states = path.states
                 else:
@@ -64,7 +65,7 @@ class YAMLSensorDataReader(YAMLReader, SensorDataReader):
     @BufferedGenerator.generator_method
     def sensor_data_gen(self):
         for time, document in self.data_gen():
-            yield time, document.get('sensor_data', set())
+            yield time, OrderedSet(document.get('sensor_data', ()))
 
 
 class YAMLTrackReader(YAMLReader, Tracker):
@@ -84,8 +85,8 @@ class YAMLTrackReader(YAMLReader, Tracker):
 
     def __next__(self):
         time, document = next(self.data_iter)
-        updated_tracks = set()
-        for track in document.get('tracks', set()):
+        updated_tracks = OrderedSet()
+        for track in document.get('tracks', ()):
             if track.id in self.tracks:
                 self._tracks[track.id].states = track.states
             else:

@@ -20,6 +20,7 @@ from ..base import Property
 from ..buffered_generator import BufferedGenerator
 from ..types.array import StateVector
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 from ..types.groundtruth import GroundTruthPath, GroundTruthState
 
 
@@ -119,7 +120,7 @@ class KafkaDetectionReader(DetectionReader, _KafkaReader):
 
     @BufferedGenerator.generator_method
     def detections_gen(self):
-        detections = set()
+        detections = OrderedSet()
         previous_time = None
         self._subscribe()
         while self._consumer_thread.is_alive():
@@ -133,13 +134,13 @@ class KafkaDetectionReader(DetectionReader, _KafkaReader):
                 timestamp = detection.timestamp
                 if previous_time is not None and previous_time != timestamp:
                     yield previous_time, detections
-                    detections = set()
+                    detections = OrderedSet()
                 previous_time = timestamp
 
                 detections.add(detection)
             except Empty:
                 yield previous_time, detections
-                detections = set()
+                detections = OrderedSet()
 
     def _parse_data(self, data):
         timestamp = self._get_time(data)
@@ -174,7 +175,7 @@ class KafkaGroundTruthReader(GroundTruthReader, _KafkaReader):
     @BufferedGenerator.generator_method
     def groundtruth_paths_gen(self):
         groundtruth_dict = {}
-        updated_paths = set()
+        updated_paths = OrderedSet()
         previous_time = None
         self._subscribe()
         while self._consumer_thread.is_alive():
@@ -188,7 +189,7 @@ class KafkaGroundTruthReader(GroundTruthReader, _KafkaReader):
                 timestamp = state.timestamp
                 if previous_time is not None and previous_time != timestamp:
                     yield previous_time, updated_paths
-                    updated_paths = set()
+                    updated_paths = OrderedSet()
                 previous_time = timestamp
 
                 # Update existing track or create new track
@@ -203,7 +204,7 @@ class KafkaGroundTruthReader(GroundTruthReader, _KafkaReader):
                 updated_paths.add(groundtruth_path)
             except Empty:
                 yield previous_time, updated_paths
-                updated_paths = set()
+                updated_paths = OrderedSet()
 
     def _parse_data(self, data):
         timestamp = self._get_time(data)
