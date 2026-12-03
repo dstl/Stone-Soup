@@ -132,10 +132,10 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             if 'True', the output of :meth:`~.Model.rvs` is added). If `False`,
             then the model also does not consider the :attr:`sensing_threshold`
             and :attr:`missed_detection_probability`
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for noise and missed detections, taking precedence over the
             model's own (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the model is unseeded, typically that of the component using the
             model (see :mod:`stonesoup.random`).
 
@@ -284,9 +284,9 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             to scale the noise term.
         num_samples: scalar, optional
             The number of samples to be generated (the default is 1).
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state, taking precedence over the model's own (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the model is unseeded, typically that of the component using the
             model (see :mod:`stonesoup.random`).
 

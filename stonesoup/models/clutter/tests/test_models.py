@@ -64,12 +64,10 @@ def test_ndim(clutter_rate, dist_params, meas_model):
 
 
 def test_seeding():
-    from ....random import make_random_state
     from ....tests.seeding import check_seeding
     truths = {State(StateVector([0., 0.]), timestamp=datetime.datetime(2026, 1, 1))}
 
     def call(model, random_state):
-        random_state = random_state if random_state is None else make_random_state(random_state)
         return [sorted(np.ravel(state.state_vector).tolist()
                        for state in model.function(truths, random_state=random_state))
                 for _ in range(5)]

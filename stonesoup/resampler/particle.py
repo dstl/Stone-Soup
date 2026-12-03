@@ -27,7 +27,7 @@ class SystematicResampler(RandomMixIn, Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the resampler's own random state is used
             (see :mod:`stonesoup.random`).
 
@@ -131,7 +131,7 @@ class MultinomialResampler(RandomMixIn, Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the resampler's own random state is used
             (see :mod:`stonesoup.random`).
 
@@ -182,7 +182,7 @@ class StratifiedResampler(RandomMixIn, Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the resampler's own random state is used
             (see :mod:`stonesoup.random`).
 
@@ -254,7 +254,7 @@ class ResidualResampler(RandomMixIn, Resampler):
         nparts : int
             The number of particles to be returned from resampling - must equal number of particles
             from previous step
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the resampler's own random state is used
             (see :mod:`stonesoup.random`).
 

@@ -44,11 +44,11 @@ class HMMSensor(RandomMixIn, Sensor):
             equal to 0, except at an index corresponding to the relevant category.
             For example :math:`e^k` indicates that the measurement category is :math:`\zeta^k`.
             If `False`, the resultant distribution is returned.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to sample measurement categories, and passed to the measurement
             model. Default `None`, where the sensor's own random state is used (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the sensor is unseeded, typically that of the component using it
             (see :mod:`stonesoup.random`).
 

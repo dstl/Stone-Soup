@@ -242,9 +242,9 @@ class GaussianModel(RandomMixIn, Model):
         ----------
         num_samples: scalar, optional
             The number of samples to be generated (the default is 1)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state, taking precedence over the model's own (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the model is unseeded, typically that of the component using the
             model (see :mod:`stonesoup.random`).
 

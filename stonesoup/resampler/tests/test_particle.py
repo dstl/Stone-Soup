@@ -7,7 +7,6 @@ from ...types.state import ParticleState
 from ..particle import SystematicResampler, MultinomialResampler, StratifiedResampler, \
     ResidualResampler, ResidualMethod
 from ..particle import ESSResampler
-from ...random import make_random_state
 from ...tests.seeding import check_seeding
 
 
@@ -480,7 +479,6 @@ def test_seeding(resampler_factory):
 
     def call(resampler, random_state):
         # Multiple calls, as single draw for systematic resampling can coincide for some seeds
-        random_state = random_state if random_state is None else make_random_state(random_state)
         return [resampler.resample(particles, random_state=random_state).state_vector
                 for _ in range(3)]
 

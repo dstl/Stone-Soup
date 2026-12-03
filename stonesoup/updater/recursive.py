@@ -198,12 +198,12 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to generate the measurement ensembles, and passed on when
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the measurement ensembles (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

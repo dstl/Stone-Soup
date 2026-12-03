@@ -160,12 +160,12 @@ class MultiModelPredictor(RandomMixIn, Predictor):
         timestamp: :class:`datetime.datetime`, optional
             A timestamp signifying when the prediction is performed
             (the default is `None`)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for model switching, and passed to the transition models,
             overriding their seeds. Default `None`, where the predictor's own random state is used
             for model switching, and by unseeded transition models (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the predictor is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
 
@@ -242,12 +242,12 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
         timestamp: :class:`datetime.datetime`, optional
             A timestamp signifying when the prediction is performed
             (the default is `None`)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for model switching, and passed to the transition models,
             overriding their seeds. Default `None`, where the predictor's own random state is used
             for model switching, and by unseeded transition models (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the predictor is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
 
@@ -581,12 +581,12 @@ class SMCPHDPredictor(RandomMixIn, Predictor):
             The prior state
         timestamp: :class:`datetime.datetime`
             The time at which to predict the next state
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for births, and passed to the transition model and
             :attr:`birth_sampler`, overriding their seeds. Default `None`, where the predictor's
             own random state is used for births, and by an unseeded transition model and birth
             sampler (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the predictor is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
 

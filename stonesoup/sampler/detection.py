@@ -52,10 +52,10 @@ class GaussianDetectionParticleSampler(RandomMixIn, DetectionSampler):
         detections : :class:`~.Detection` or set of :class:`~.Detection`
             Detections forming the distribution to sample from. Equal component weighting is
             assumed.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to sample. Default `None`, where the sampler's own random state is
             used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the sampler is unseeded, typically that of the component using it
             (see :mod:`stonesoup.random`).
         Returns

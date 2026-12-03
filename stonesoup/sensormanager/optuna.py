@@ -60,7 +60,7 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
             List of Tracks for the sensor manager to observe.
         timestamp: datetime.datetime
             The time for the actions to be produced for.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to seed the Optuna sampler, and passed to the reward function
             (overriding its seed). Default `None`, where the sensor manager's own random state is
             used (see :mod:`stonesoup.random`).

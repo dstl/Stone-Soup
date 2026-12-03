@@ -32,8 +32,12 @@ def test_resolve_random_state():
     random_state = np.random.RandomState(2)
     assert resolve_random_state(generator, random_state) is generator
     assert resolve_random_state(None, random_state) is random_state
-    assert isinstance(resolve_random_state(3), np.random.RandomState)
     assert isinstance(resolve_random_state(None, 3), np.random.RandomState)
+    # Integer argument rejected (seed is fine), as may be passed on to many sub-component calls
+    with pytest.raises(TypeError, match="random_state argument must be"):
+        resolve_random_state(3)
+    with pytest.raises(TypeError, match="random_state argument must be"):
+        resolve_random_state(3, random_state)
     # Global random state
     assert resolve_random_state() is np.random.mtrand._rand
 
@@ -133,10 +137,11 @@ def test_get_random_kwargs():
     assert component._get_random_kwargs(default_random_state=default)[0] \
         is component.random_state
 
-    # Argument: takes precedence, passed on as override (an integer resolved once)
-    rng, kwargs = component._get_random_kwargs(3, default)
-    assert isinstance(rng, np.random.RandomState)
-    assert kwargs == {'random_state': rng}
+    # Argument: takes precedence, passed on as override
+    random_state = np.random.RandomState(3)
+    rng, kwargs = component._get_random_kwargs(random_state, default)
+    assert rng is random_state
+    assert kwargs == {'random_state': random_state}
 
 
 @pytest.mark.parametrize('component_seed, model_seed, expected_seed', [
@@ -167,8 +172,9 @@ def test_model_inherits_random_state(component_seed, model_seed, expected_seed):
             component.draw()
             np.testing.assert_equal(random_state_to_dict(component.random_state), state)
         # Argument overrides both
-        assert np.array_equal(Component(model(model_seed), seed=component_seed).draw(3),
-                              model(3).rvs(10))
+        assert np.array_equal(
+            Component(model(model_seed), seed=component_seed).draw(np.random.RandomState(3)),
+            model(3).rvs(10))
 
 
 def _import_all_modules():

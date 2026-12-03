@@ -50,11 +50,11 @@ class AdaptiveKernelKalmanUpdater(RandomMixIn, Updater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to generate new proposal particles, and passed to
             :meth:`predict_measurement`. Default `None`, where the updater's own random state is
             used to generate proposal particles (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
         **kwargs : various

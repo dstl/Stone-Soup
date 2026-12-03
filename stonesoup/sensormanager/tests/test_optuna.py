@@ -105,8 +105,6 @@ def test_optuna_manager_seeding():
                                    n_trials=5, timeout=None, seed=seed)
 
     def call(sensor_manager, random_state):
-        from ...random import make_random_state
-        random_state = random_state if random_state is None else make_random_state(random_state)
         targets = []
         for step in range(1, 4):
             timestamp = time_start + timedelta(seconds=step)

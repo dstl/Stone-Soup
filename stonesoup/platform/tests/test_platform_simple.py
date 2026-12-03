@@ -673,9 +673,6 @@ def test_moving_platform_random_state(platform_class):
             position_mapping=(0, 2), **kwargs)
 
     def call(platform, random_state):
-        from ...random import make_random_state
-        # Single random state across moves (rather than new one from integer each move)
-        random_state = random_state if random_state is None else make_random_state(random_state)
         for step in range(1, 6):
             platform.move(timestamp + datetime.timedelta(seconds=step), random_state=random_state)
         return [state.state_vector for state in platform.states]

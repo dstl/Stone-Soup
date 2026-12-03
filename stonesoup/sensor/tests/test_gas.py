@@ -117,9 +117,7 @@ def test_gas_sensor_seeding():
         [30, 40, 1, 5, 4, np.radians(90), 1, 8], timestamp=datetime(2026, 1, 1))
 
     def call(sensor, random_state):
-        from ...random import make_random_state
         # Single random state across calls (rather than new one from integer each call)
-        random_state = random_state if random_state is None else make_random_state(random_state)
         return [[detection.state_vector
                  for detection in sensor.measure({truth}, random_state=random_state)]
                 for _ in range(20)]

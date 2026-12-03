@@ -62,11 +62,11 @@ class ClutterModel(RandomMixIn, Model, ABC):
         ----------
         ground_truths : a set of :class:`~.GroundTruthState`
             The truth states which exist at this time step.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the number of clutter points, and their positions when using
             the default :attr:`distribution`. Default `None`, where the clutter model's own random
             state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the clutter model is unseeded, typically that of the sensor
             using it (see :mod:`stonesoup.random`).
 

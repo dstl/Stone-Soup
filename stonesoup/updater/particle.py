@@ -75,10 +75,10 @@ class ParticleUpdater(RandomMixIn, Updater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
             their seeds. Default `None` (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
 
@@ -175,10 +175,10 @@ class GromovFlowParticleUpdater(RandomMixIn, Updater):
         ----------
         hypothesis : :class:`~.SingleHypothesis`
             Hypothesis with predicted particle state and associated detection.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the stochastic flow. Default `None`, where the updater's own
             random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -320,10 +320,10 @@ class MultiModelParticleUpdater(ParticleUpdater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
             their seeds. Default `None` (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -384,10 +384,10 @@ class RaoBlackwellisedParticleUpdater(MultiModelParticleUpdater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
             their seeds. Default `None` (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -518,10 +518,10 @@ class BernoulliParticleUpdater(ParticleUpdater):
         hypotheses : :class:`~.MultipleHypothesis`
             Hypotheses containing the sequence of single hypotheses
             that contain the prediction and unassociated measurements.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
             their seeds. Default `None` (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -710,10 +710,10 @@ class SMCPHDUpdater(ParticleUpdater):
         hypotheses : :class:`~.MultipleHypothesis`
             A container of :class:`~SingleHypothesis` objects. All hypotheses are assumed to have
             the same prediction (and hence same timestamp).
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the :attr:`resampler`, overriding its seed. Default
             `None` (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

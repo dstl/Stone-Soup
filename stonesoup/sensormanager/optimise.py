@@ -180,7 +180,7 @@ class OptimizeBasinHoppingSensorManager(RandomMixIn, _OptimizeSensorManager):
         return_reward: bool
             Whether to return the reward for chosen actions (default is False)
             When True, returns a tuple of 1d arrays: (dictionaries of chosen actions, rewards)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for basin hopping, and passed to the reward function (overriding
             its seed). Default `None`, where the sensor manager's own random state is used (see
             :mod:`stonesoup.random`).

@@ -783,10 +783,10 @@ class AESARadar(RandomMixIn, Sensor):
         Parameters
         ----------
         truth : The target state.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the Swerling 1 case. Default `None`, where the radar's own
             random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the radar is unseeded, typically that of the component using it
             (see :mod:`stonesoup.random`).
 

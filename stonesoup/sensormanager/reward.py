@@ -463,12 +463,12 @@ class MultiUpdateExpectedKLDivergence(RandomMixIn, ExpectedKLDivergence):
 
         Parameters
         ----------
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to draw the subsample, and passed to the sensors,
             :attr:`predictor`, :attr:`updater` and :attr:`data_associator`, overriding their
             seeds. Default `None`, where the reward function's own random state is used (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the reward function is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
         **kwargs : various, optional

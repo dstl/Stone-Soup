@@ -99,7 +99,7 @@ class RandomSensorManager(RandomMixIn, SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to choose actions. Default `None`, where the sensor manager's own
             random state is used (see :mod:`stonesoup.random`).
 

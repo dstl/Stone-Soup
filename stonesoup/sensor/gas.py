@@ -52,11 +52,11 @@ class GasIntensitySensor(RandomMixIn, Sensor):
             case :meth:`~.Model.rvs` is used; if `False`, no noise will be added). If `False`,
             the :attr:`sensing_threshold` and :attr:`missed_detection_probability` are not
             considered.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the measurement model, for noise and missed detections.
             Default `None`, where the sensor's own random state is used (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the sensor is unseeded, typically that of the component using it
             (see :mod:`stonesoup.random`).
 

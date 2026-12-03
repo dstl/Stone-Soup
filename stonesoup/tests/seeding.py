@@ -3,6 +3,7 @@ import random
 from contextlib import contextmanager
 
 import numpy as np
+import pytest
 
 from ..base import Base
 
@@ -38,9 +39,7 @@ def check_seeding(factory, call, random_state_arg=True, check_different=True):
     - a :class:`numpy.random.Generator` seed works and gives reproducible results;
     - a ``random_state`` argument takes precedence over the seed, including for an unseeded
       component;
-    - an integer ``random_state`` argument is equivalent to a
-      :class:`numpy.random.RandomState` (e.g. a single random state is shared with any
-      sub-components, rather than each creating their own from the same integer).
+    - an integer ``random_state`` argument is rejected (see :mod:`stonesoup.random`).
 
     Parameters
     ----------
@@ -83,8 +82,8 @@ def check_seeding(factory, call, random_state_arg=True, check_different=True):
             assert not _equal(
                 run(2, np.random.RandomState(1)), run(2, np.random.RandomState(3))), \
                 "random_state argument not used"
-        assert _equal(run(2, 1), run(2, np.random.RandomState(1))), \
-            "Integer random_state argument not equivalent to RandomState"
+        with pytest.raises(TypeError, match="random_state argument must be"):
+            run(2, 1)
 
 
 @contextmanager

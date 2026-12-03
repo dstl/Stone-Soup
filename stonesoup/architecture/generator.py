@@ -81,7 +81,7 @@ class InformationArchitectureGenerator(RandomMixIn, Base):
 
         Parameters
         ----------
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the generator's own random state is used
             (see :attr:`seed`).
 
@@ -268,7 +268,7 @@ class NetworkArchitectureGenerator(InformationArchitectureGenerator):
 
         Parameters
         ----------
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where the generator's own random state is used
             (see :attr:`seed`).
 

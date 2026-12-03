@@ -49,12 +49,10 @@ def test_categorical_transition_model():
 
 
 def test_categorical_transition_model_seeding():
-    from ....random import make_random_state
     from ....tests.seeding import check_seeding
     state = CategoricalState([0.2, 0.3, 0.5])
 
     def call(model, random_state):
-        random_state = random_state if random_state is None else make_random_state(random_state)
         return [model.function(state, time_interval=timedelta(seconds=1), noise=True,
                                random_state=random_state)
                 for _ in range(20)]

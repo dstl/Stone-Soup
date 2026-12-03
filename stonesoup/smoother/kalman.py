@@ -355,10 +355,10 @@ class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
         ----------
         track : :class:`~.Track`
             The input track.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for stochastic integration. Default `None`, where the smoother's
             own random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the smoother is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

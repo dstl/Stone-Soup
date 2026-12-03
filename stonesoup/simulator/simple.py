@@ -87,7 +87,7 @@ class SwitchOneTargetGroundTruthSimulator(RandomMixIn, SingleTargetGroundTruthSi
 
         Parameters
         ----------
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the transition models, overriding their seeds. Default
             `None`, where the simulator's own random state is used by unseeded transition models
             (see :mod:`stonesoup.random`).

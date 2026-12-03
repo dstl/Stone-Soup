@@ -956,10 +956,10 @@ class StochasticIntegrationUpdater(RandomMixIn, KalmanUpdater):
             initialisation)
         measurement_noise : bool
             Include measurement noise or not
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for stochastic integration. Default `None`, where the updater's own
             random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

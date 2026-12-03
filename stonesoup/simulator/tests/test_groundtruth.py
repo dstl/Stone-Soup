@@ -241,17 +241,11 @@ def test_single_target_ground_truth_simulator_random_state():
     initial_state = State(np.array([[0], [1]]), timestamp=datetime.datetime(2026, 1, 1))
     # Simulator isn't seeded (doesn't draw itself), but passes random state argument on to its
     # transition model
-
-    def call(simulator, random_state):
-        from ...random import make_random_state
-        # Single random state across steps (rather than new one from integer each step)
-        random_state = random_state if random_state is None else make_random_state(random_state)
-        return _paths_vectors(simulator.groundtruth_paths_gen(random_state=random_state))
-
     check_seeding(
         lambda seed: SingleTargetGroundTruthSimulator(
             ConstantVelocity(0.1, seed=seed), initial_state, number_steps=10),
-        call)
+        lambda simulator, random_state: _paths_vectors(
+            simulator.groundtruth_paths_gen(random_state=random_state)))
 
 
 def test_multi_target_ground_truth_simulator_model_seeding():

@@ -6,7 +6,6 @@ from scipy.stats import poisson
 import pytest
 from pytest import approx
 
-from ....random import make_random_state
 from ..beam_pattern import StationaryBeam
 from ..beam_shape import Beam2DGaussian
 from ..radar import RadarBearingRange, RadarElevationBearingRange, RadarRotatingBearingRange, \
@@ -1256,7 +1255,6 @@ def test_aesaradar_seeding():
             seed=seed)
 
     def call(radar, random_state):
-        random_state = random_state if random_state is None else make_random_state(random_state)
         # Measurement model unseeded, so its noise must be driven by the radar's random state
         return [[detection.state_vector
                  for detection in radar.measure({target}, random_state=random_state)]

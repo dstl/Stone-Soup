@@ -375,10 +375,10 @@ class GaussianParticleInitiator(RandomMixIn, ParticleInitiator):
             A list of unassociated detections
         timestamp: datetime.datetime
             Current timestamp
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
             where the initiator's own random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the initiator is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -569,10 +569,10 @@ class EnsembleInitiator(RandomMixIn, GaussianInitiator):
             A list of unassociated detections
         timestamp: datetime.datetime
             Current timestamp
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
             where the initiator's own random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the initiator is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

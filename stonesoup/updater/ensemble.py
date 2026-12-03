@@ -122,10 +122,10 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
             is used
         measurement_noise : bool
             Whether to include measurement noise :math:`R` when generating ensemble. Default `True`
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state passed to the measurement model, overriding its seed. Default `None`
             (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -160,12 +160,12 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to generate the measurement ensemble, and passed on when
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the measurement ensemble (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 
@@ -284,12 +284,12 @@ class EnsembleSqrtUpdater(EnsembleUpdater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to generate the posterior ensemble, and passed on when
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the posterior ensemble (see
             :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the updater is unseeded, typically that of the component
             using it (see :mod:`stonesoup.random`).
 

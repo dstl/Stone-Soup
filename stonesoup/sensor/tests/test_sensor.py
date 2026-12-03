@@ -319,4 +319,5 @@ def test_simple_sensor_seeded_model_precedence():
         assert not np.array_equal(measure(None, 2), measure(None, 3))
         assert np.array_equal(measure(None, 2), measure(2, None))
         # Argument overrides both
-        assert np.array_equal(measure(1, 2, random_state=4), measure(None, None, random_state=4))
+        assert np.array_equal(measure(1, 2, random_state=np.random.RandomState(4)),
+                              measure(None, None, random_state=np.random.RandomState(4)))

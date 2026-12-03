@@ -900,8 +900,6 @@ def _seeding_sensor(time_start, seed=None):
 
 
 def _seeding_dwell_targets(sensor_manager, time_start, random_state):
-    from ...random import make_random_state
-    random_state = random_state if random_state is None else make_random_state(random_state)
     targets = []
     for step in range(1, 4):
         timestamp = time_start + timedelta(seconds=step)

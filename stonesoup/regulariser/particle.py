@@ -71,10 +71,10 @@ class MCMCRegulariser(RandomMixIn, Regulariser):
             prior particle distribution.
         posterior : :class:`~.ParticleState` type
             posterior particle distribution.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the particle moves and acceptance step. Default `None`, where
             the regulariser's own random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the regulariser is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
 

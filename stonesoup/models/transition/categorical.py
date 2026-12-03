@@ -59,10 +59,10 @@ class MarkovianTransitionModel(RandomMixIn, TransitionModel):
             equal to 0, except at an index corresponding to the relevant category.
             For example :math:`e^k` indicates that the category is :math:`\phi^k`.
             If `False`, the resultant distribution is returned.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to sample the category. Default `None`, where the model's own random
             state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the model is unseeded, typically that of the component using the
             model (see :mod:`stonesoup.random`).
 

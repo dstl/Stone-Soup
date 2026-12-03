@@ -137,7 +137,7 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to select configurations to simulate (and for any rollout), and
             passed to the reward function (overriding its seed). Default `None`, where the sensor
             manager's own random state is used (see :mod:`stonesoup.random`).
@@ -290,11 +290,11 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             Node of the candidate action.
         parent_node : dict
             Parent of :obj:`node`.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state for any random simulation, also passed to the reward function
             (overriding its seed). Default `None`, where the sensor manager's own random state is
             used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the sensor manager is unseeded (see :mod:`stonesoup.random`).
         """
 

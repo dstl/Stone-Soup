@@ -903,7 +903,7 @@ def sde_euler_maruyama_integration(fun, t_values, state_x0, random_state=None):
         Time values to integrate over
     state_x0 : :class:`~.State`
         Initial state for time in first value in :obj:`t_values`.
-    random_state : :data:`~stonesoup.random.SeedType`, optional
+    random_state : :data:`~stonesoup.random.RandomStateType`, optional
         Random state to use. Default `None`, where NumPy's global random state is used (see
         :mod:`stonesoup.random`).
 
@@ -1100,7 +1100,7 @@ def stochastic_cubature_rule_points(nx, order, random_state=None):
         Number of points, presumably equivalent to state dimension.
     order : int
         Order for stochastic integration. Only orders 1, 3, and 5 are supported.
-    random_state : :data:`~stonesoup.random.SeedType`, optional
+    random_state : :data:`~stonesoup.random.RandomStateType`, optional
         Random state to use. Default `None`, where NumPy's global random state is used (see
         :mod:`stonesoup.random`).
 
@@ -1207,7 +1207,7 @@ def cub_points_and_tf(nx, order, sqrtCov, mean, transFunct, state, random_state=
         A function to transfer state vectors
     state : :class:`~.State`
         State object used to save function output to
-    random_state : :data:`~stonesoup.random.SeedType`, optional
+    random_state : :data:`~stonesoup.random.RandomStateType`, optional
         Random state to use. Default `None`, where NumPy's global random state is used (see
         :mod:`stonesoup.random`).
 

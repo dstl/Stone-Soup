@@ -593,10 +593,10 @@ class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
             Time to transit to (:math:`k`)
         control_input: :class:`~.State`
             Control input vector, :math:`\mathbf{u}_k`
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for stochastic integration. Default `None`, where the predictor's own
             random state is used (see :mod:`stonesoup.random`).
-        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used if the predictor is unseeded, typically that of the component using
             it (see :mod:`stonesoup.random`).
         **kwargs : various, optional
