@@ -26,10 +26,12 @@ class _OptimizeSensorManager(BruteForceSensorManager):
             all_action_generators[sensor] = action_generators
 
         def config_from_x(x):
+            # One value in x for each action generator (of each sensor), in order
             config = defaultdict(list)
-            for i, (sensor, generators) in enumerate(all_action_generators.items()):
+            values = iter(x)
+            for sensor, generators in all_action_generators.items():
                 for generator in generators:
-                    action = generator.action_from_value(x[i])
+                    action = generator.action_from_value(next(values))
                     if action is not None:
                         config[sensor].append(action)
             return config

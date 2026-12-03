@@ -558,6 +558,37 @@ def test_sensor_manager_with_platform(params):
     assert len(greedysensormanager.actionables) == 1
 
 
+@pytest.mark.parametrize('n_sensors', [1, 2])
+def test_optimise_sensor_manager_multiple_action_generators(n_sensors):
+    # Each action generator (here dwell and tilt of each sensor) gets its own value
+    from ...sensor.radar.radar import RadarRotatingElevationBearingRange
+    time_start = datetime(2026, 1, 1)
+    sensors = OrderedSet()
+    for x in range(n_sensors):
+        sensor = RadarRotatingElevationBearingRange(
+            position_mapping=(0, 2, 4), noise_covar=np.diag([0.01, 0.01, 1]),
+            position=np.array([[x], [0], [0]]), ndim_state=6, rpm=60,
+            fov_angle=np.radians(30), vertical_extent=np.radians(30),
+            dwell_centre=StateVector([0.0]),
+            tilt_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+        sensor.timestamp = time_start
+        sensors.add(sensor)
+    evaluated = []
+
+    def reward_function(config, tracks, timestamp, **kwargs):
+        values = tuple(float(action.target_value)
+                       for sensor in sensors for action in config[sensor])
+        evaluated.append(values)
+        return 0
+
+    sensor_manager = OptimizeBruteSensorManager(
+        sensors, reward_function=reward_function, n_grid_points=4)
+    sensor_manager.choose_actions(OrderedSet(), time_start + timedelta(seconds=1))
+
+    # All combinations of values in grid evaluated
+    assert len(set(evaluated)) == 4 ** (2 * n_sensors)
+
+
 @pytest.mark.slow
 @pytest.mark.parametrize(
     "predictor_obj, updater_obj, hypothesiser_obj, associator_obj, reward_function_obj, "
