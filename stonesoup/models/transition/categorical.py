@@ -89,7 +89,7 @@ class MarkovianTransitionModel(RandomMixIn, TransitionModel):
     def ndim_state(self):
         return self.transition_matrix.shape[1]
 
-    def rvs(self):
+    def rvs(self, *args, **kwargs):
         raise NotImplementedError
 
     def pdf(self):

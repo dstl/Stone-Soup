@@ -169,3 +169,67 @@ def test_model_inherits_random_state(component_seed, model_seed, expected_seed):
         # Argument overrides both
         assert np.array_equal(Component(model(model_seed), seed=component_seed).draw(3),
                               model(3).rvs(10))
+
+
+def _import_all_modules():
+    import importlib
+    import pkgutil
+    import stonesoup
+    for module_info in pkgutil.walk_packages(stonesoup.__path__, 'stonesoup.'):
+        if '.tests' in module_info.name:
+            continue
+        try:
+            importlib.import_module(module_info.name)
+        except ImportError:  # e.g. missing optional dependencies
+            pass
+
+
+def _subclasses(cls):
+    for subclass in cls.__subclasses__():
+        yield subclass
+        yield from _subclasses(subclass)
+
+
+def test_methods_pass_on_random_state():
+    """Methods which may draw random numbers (directly or via sub-components) must accept
+    arbitrary keyword arguments, so ``random_state``/``default_random_state`` can be passed through
+    them (and wrappers can pass on keyword arguments they're given)."""
+    import inspect
+    from ..dataassociator import DataAssociator
+    from ..hypothesiser import Hypothesiser
+    from ..initiator import Initiator
+    from ..models.base import Model
+    from ..movable import Movable
+    from ..predictor import Predictor
+    from ..proposal.base import Proposal
+    from ..regulariser import Regulariser
+    from ..resampler import Resampler
+    from ..sampler import Sampler
+    from ..sensor.sensor import Sensor
+    from ..sensormanager.base import SensorManager
+    from ..sensormanager.reward import RewardFunction
+    from ..smoother import Smoother
+    from ..updater import Updater
+    _import_all_modules()
+
+    methods = {
+        DataAssociator: ['associate'], Hypothesiser: ['hypothesise'], Initiator: ['initiate'],
+        Model: ['function', 'rvs'], Movable: ['move'], Predictor: ['predict'],
+        Proposal: ['rvs'], Regulariser: ['regularise'], Resampler: ['resample'],
+        Sampler: ['sample'], Sensor: ['measure'], SensorManager: ['choose_actions'],
+        RewardFunction: ['__call__'], Smoother: ['smooth'],
+        Updater: ['predict_measurement', 'update'],
+    }
+    failures = set()
+    for base_class, names in methods.items():
+        for cls in (base_class, *_subclasses(base_class)):
+            if not cls.__module__.startswith('stonesoup.') or '.tests' in cls.__module__:
+                continue
+            for name in names:
+                method = getattr(cls, name, None)
+                if method is None:
+                    continue
+                parameters = inspect.signature(method).parameters.values()
+                if not any(parameter.kind is parameter.VAR_KEYWORD for parameter in parameters):
+                    failures.add(f"{cls.__module__}.{cls.__qualname__}.{name}")
+    assert not failures, f"Methods not accepting **kwargs: {sorted(failures)}"

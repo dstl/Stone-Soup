@@ -16,7 +16,7 @@ class DetectionSampler(Sampler):
     Samples from a continuous distribution based on provided detections.
     """
     @abstractmethod
-    def sample(self, detections):
+    def sample(self, detections, **kwargs):
         """Sample from continuous distribution based on detections
 
         Parameters
