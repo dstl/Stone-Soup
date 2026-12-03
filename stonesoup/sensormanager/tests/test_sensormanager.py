@@ -5,6 +5,8 @@ import copy
 
 import pytest
 
+from ...base import Property
+from ...random import RandomMixIn
 from ...types.array import StateVector, StateVectors
 from ...types.state import GaussianState, ParticleState, State
 from ...types.angle import Angle
@@ -15,8 +17,8 @@ from ...sensor.action.dwell_action import ChangeDwellAction
 from ...sensormanager import RandomSensorManager, BruteForceSensorManager, GreedySensorManager
 from stonesoup.sensormanager.tree_search import (MonteCarloTreeSearchSensorManager,
                                                  MCTSRolloutSensorManager, MCTSBestChildPolicyEnum)
-from ...sensormanager.reward import UncertaintyRewardFunction, ExpectedKLDivergence, \
-    MultiUpdateExpectedKLDivergence
+from ...sensormanager.reward import RewardFunction, UncertaintyRewardFunction, \
+    ExpectedKLDivergence, MultiUpdateExpectedKLDivergence
 from ...sensormanager.action import Actionable
 from ...sensormanager.optimise import OptimizeBruteSensorManager, \
     OptimizeBasinHoppingSensorManager
@@ -888,11 +890,11 @@ def test_mcts_sensor_managers(predictor_obj, updater_obj, hypothesiser_obj, asso
                np.round(np.radians(sensor_rpm*36/6), decimals=4)
 
 
-def _seeding_sensor(time_start):
+def _seeding_sensor(time_start, seed=None):
     sensor = RadarRotatingBearingRange(
         position_mapping=(0, 2), noise_covar=np.diag([np.radians(0.5) ** 2, 0.75 ** 2]),
         position=np.array([[0], [0]]), ndim_state=4, rpm=60, fov_angle=np.radians(30),
-        dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+        dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10), seed=seed)
     sensor.timestamp = time_start
     return sensor
 
@@ -929,7 +931,7 @@ def test_mcts_sensor_manager_seeding(sensor_manager_class, kwargs):
     from ...tests.seeding import check_seeding
     time_start = datetime(2026, 1, 1)
 
-    def reward_function(config, tracks, timestamp):
+    def reward_function(config, tracks, timestamp, **kwargs):
         return 0., tracks  # Constant reward, so choice depends on random exploration
 
     check_seeding(
@@ -944,7 +946,7 @@ def test_basin_hopping_sensor_manager_seeding():
     from ...tests.seeding import check_seeding
     time_start = datetime(2026, 1, 1)
 
-    def reward_function(config, tracks, timestamp):
+    def reward_function(config, tracks, timestamp, **kwargs):
         # Several local optima, so result depends on random hops
         value = sum(float(action.target_value)
                     for actions in config.values() for action in actions)
@@ -953,5 +955,152 @@ def test_basin_hopping_sensor_manager_seeding():
     check_seeding(
         lambda seed: OptimizeBasinHoppingSensorManager(
             {_seeding_sensor(time_start)}, reward_function=reward_function, n_iter=5, seed=seed),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state))
+
+
+def test_multi_update_kld_seeding():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    sensor = _seeding_sensor(time_start)
+    timestamp = time_start + timedelta(seconds=1)
+    rng = np.random.default_rng(42)
+    track = Track([ParticleState(
+        StateVectors(rng.multivariate_normal(
+            [10, 0, 0, 0], np.diag([1, 0.1, 1, 0.1]), size=100).T),
+        weight=np.full(100, 1/100), timestamp=timestamp)])
+    updater = ParticleUpdater(measurement_model=None)
+
+    # Internal resampler, and sensor (with measurement noise), unseeded, so must use the reward
+    # function's random state
+    check_seeding(
+        lambda seed: MultiUpdateExpectedKLDivergence(
+            updater=updater, updates_per_track=3, measurement_noise=True, seed=seed),
+        lambda reward_function, random_state: reward_function(
+            {sensor: []}, {track}, timestamp, random_state=random_state))
+
+
+def test_kld_random_state():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    timestamp = time_start + timedelta(seconds=1)
+    track = Track([GaussianState(
+        [[10], [0], [0], [0]], np.diag([1, 0.1, 1, 0.1]), timestamp=timestamp)])
+    transition_model = CombinedLinearGaussianTransitionModel(
+        [ConstantVelocity(0.005), ConstantVelocity(0.005)])
+
+    def factory(seed):
+        return (ExpectedKLDivergence(
+            KalmanPredictor(transition_model), ExtendedKalmanUpdater(measurement_model=None),
+            measurement_noise=True), _seeding_sensor(time_start, seed=seed))
+
+    # Reward function isn't seeded (doesn't draw itself), but passes random state argument on to
+    # (copies of) sensor (with measurement noise)
+    check_seeding(
+        factory,
+        lambda reward_sensor, random_state: reward_sensor[0](
+            {reward_sensor[1]: []}, {track}, timestamp + timedelta(seconds=1),
+            random_state=random_state))
+
+
+def test_uncertainty_reward_random_state():
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    timestamp = time_start + timedelta(seconds=1)
+    track = Track([GaussianState(
+        [[10], [0], [0], [0]], np.diag([1, 0.1, 1, 0.1]), timestamp=timestamp)])
+    transition_model = CombinedLinearGaussianTransitionModel(
+        [ConstantVelocity(0.005), ConstantVelocity(0.005)])
+
+    def factory(seed):
+        return (UncertaintyRewardFunction(
+            KalmanPredictor(transition_model), ExtendedKalmanUpdater(measurement_model=None),
+            measurement_noise=True, return_tracks=True), _seeding_sensor(time_start, seed=seed))
+
+    def call(reward_sensor, random_state):
+        reward_function, sensor = reward_sensor
+        # Reward (covariance based) not affected by noise, so compare updated track means
+        _, tracks = reward_function(
+            {sensor: []}, {track}, timestamp + timedelta(seconds=1), random_state=random_state)
+        return [predicted_track.state_vector for predicted_track in tracks]
+
+    # Reward function isn't seeded (doesn't draw itself), but passes random state argument on to
+    # (copies of) sensor (with measurement noise)
+    check_seeding(factory, call)
+
+
+def test_kld_data_associator_random_state():
+    from ...tests.seeding import assert_global_random_state_unchanged
+    time_start = datetime(2026, 1, 1)
+    sensor = _seeding_sensor(time_start)
+    timestamp = time_start + timedelta(seconds=1)
+    rng = np.random.default_rng(42)
+    track = Track([ParticleState(
+        StateVectors(rng.multivariate_normal(
+            [10, 0, 0, 0], np.diag([1, 0.1, 1, 0.1]), size=100).T),
+        weight=np.full(100, 1/100), timestamp=timestamp)])
+    transition_model = CombinedLinearGaussianTransitionModel(
+        [ConstantVelocity(0.005), ConstantVelocity(0.005)])
+
+    def reward(random_state):
+        # Random state argument passed on to particle predictor and updater, including via data
+        # associator's hypothesiser (for measurement prediction noise with the radar's model,
+        # which can't be seeded)
+        predictor = ParticlePredictor(transition_model)
+        updater = ParticleUpdater(measurement_model=None)
+        data_associator = GNNWith2DAssignment(DistanceHypothesiser(
+            predictor, updater, measure=Mahalanobis(), missed_distance=5))
+        reward_function = ExpectedKLDivergence(predictor, updater, data_associator=data_associator)
+        return reward_function(
+            {sensor: []}, {track}, timestamp + timedelta(seconds=1), random_state=random_state)
+
+    with assert_global_random_state_unchanged():
+        assert reward(np.random.default_rng(1)) == reward(np.random.default_rng(1))
+        assert reward(np.random.default_rng(1)) != reward(np.random.default_rng(2))
+
+
+class _RandomReward(RandomMixIn, RewardFunction):
+    """Random reward (only), so chosen action depends on reward function's random state."""
+    returns_tracks: bool = Property(default=False)
+
+    def __call__(self, config, tracks, metric_time, *args, random_state=None,
+                 default_random_state=None, **kwargs):
+        reward = self._get_random_state(random_state, default_random_state).random()
+        return (reward, tracks) if self.returns_tracks else reward
+
+
+@pytest.mark.parametrize('sensor_manager_class, kwargs, check_different', [
+    # Local minimisation ends at same action regardless of (random) rewards
+    (OptimizeBasinHoppingSensorManager, {'n_iter': 5}, False),
+    (MonteCarloTreeSearchSensorManager, {'niterations': 10}, True),
+    (MCTSRolloutSensorManager, {'niterations': 10, 'rollout_depth': 2}, True),
+])
+def test_sensor_manager_reward_inherits_random_state(sensor_manager_class, kwargs,
+                                                     check_different):
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+    returns_tracks = issubclass(sensor_manager_class, MonteCarloTreeSearchSensorManager)
+
+    # Reward function unseeded, so must use the (seeded) sensor manager's random state
+    check_seeding(
+        lambda seed: sensor_manager_class(
+            {_seeding_sensor(time_start)}, reward_function=_RandomReward(returns_tracks),
+            seed=seed, **kwargs),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state),
+        check_different=check_different)
+
+
+@pytest.mark.parametrize('sensor_manager_class', [
+    BruteForceSensorManager, GreedySensorManager, OptimizeBruteSensorManager])
+def test_sensor_manager_reward_random_state(sensor_manager_class):
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+
+    # Sensor manager isn't seeded (doesn't draw itself), but passes random state argument on to
+    # its reward function
+    check_seeding(
+        lambda seed: sensor_manager_class(
+            {_seeding_sensor(time_start)}, reward_function=_RandomReward(seed=seed)),
         lambda sensor_manager, random_state: _seeding_dwell_targets(
             sensor_manager, time_start, random_state))

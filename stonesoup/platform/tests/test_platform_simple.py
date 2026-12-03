@@ -5,7 +5,7 @@ import pytest
 
 from ..tests import test_platform_base
 from ...types.state import State
-from ...platform import MovingPlatform, FixedPlatform
+from ...platform import MovingPlatform, FixedPlatform, MultiTransitionMovingPlatform
 from ...models.transition.linear import ConstantVelocity, CombinedLinearGaussianTransitionModel
 from ...sensor.radar.radar import RadarBearingRange
 from ...types.array import StateVector, CovarianceMatrix
@@ -651,3 +651,33 @@ def sensor_positions_test(expected_offset, platform):
     expected_radar_position = expected_offset + platform_position.T
 
     assert np.allclose(expected_radar_position, radar_position)
+
+
+@pytest.mark.parametrize('platform_class', [MovingPlatform, MultiTransitionMovingPlatform])
+def test_moving_platform_random_state(platform_class):
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+
+    def factory(seed):
+        # Platform isn't seeded (doesn't draw itself), but passes random state argument on to
+        # its transition model
+        transition_model = CombinedLinearGaussianTransitionModel(
+            [ConstantVelocity(0.1), ConstantVelocity(0.1)], seed=seed)
+        if platform_class is MultiTransitionMovingPlatform:
+            kwargs = {'transition_models': [transition_model, transition_model],
+                      'transition_times': [datetime.timedelta(seconds=2)] * 2}
+        else:
+            kwargs = {'transition_model': transition_model}
+        return platform_class(
+            states=State(StateVector([0, 1, 0, 1]), timestamp=timestamp),
+            position_mapping=(0, 2), **kwargs)
+
+    def call(platform, random_state):
+        from ...random import make_random_state
+        # Single random state across moves (rather than new one from integer each move)
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        for step in range(1, 6):
+            platform.move(timestamp + datetime.timedelta(seconds=step), random_state=random_state)
+        return [state.state_vector for state in platform.states]
+
+    check_seeding(factory, call)

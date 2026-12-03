@@ -61,13 +61,15 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
         timestamp: datetime.datetime
             The time for the actions to be produced for.
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used to seed the Optuna sampler. Default `None`, where the sensor
-            manager's own random state is used (see :mod:`stonesoup.random`).
+            Random state used to seed the Optuna sampler, and passed to the reward function
+            (overriding its seed). Default `None`, where the sensor manager's own random state is
+            used (see :mod:`stonesoup.random`).
 
         Returns
         -------
         Iterable[Tuple[Sensor, Action]]
             The actions and associated sensors produced by the sensor manager."""
+        rng, random_kwargs = self._get_random_kwargs(random_state)
         all_action_generators = dict()
 
         for actionable in self.actionables:
@@ -108,10 +110,10 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
         def optimise_func(trial):
             config = config_from_trial(trial)
 
-            return -self.reward_function(config, tracks, timestamp)
+            return -self.reward_function(config, tracks, timestamp, **random_kwargs)
 
         # Optuna samplers require an integer seed
-        sampler_seed = int(self._get_random_state(random_state).choice(2**31 - 1))
+        sampler_seed = int(rng.choice(2**31 - 1))
         study = optuna.create_study(sampler=optuna.samplers.TPESampler(seed=sampler_seed))
         # Will finish study after `n_trials` or `timeout` seconds has elapsed, whichever first
         study.optimize(optimise_func, n_trials=self.n_trials, timeout=self.timeout)

@@ -108,6 +108,7 @@ def test_ensemble_seeding(ensemble_updater):
 
     check_seeding(
         lambda seed: ensemble_updater(
-            LinearGaussian(ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]]), seed=10),
+            # Model unseeded, so its noise must be driven by the updater's random state
+            LinearGaussian(ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]])),
             seed=seed),
         call)

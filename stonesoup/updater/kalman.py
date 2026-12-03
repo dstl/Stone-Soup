@@ -939,7 +939,7 @@ class StochasticIntegrationUpdater(RandomMixIn, KalmanUpdater):
     @instance_lru_cache()
     def predict_measurement(
         self, predicted_state, measurement_model=None, measurement_noise=True, random_state=None,
-        **kwargs
+        default_random_state=None, **kwargs
     ):
         """Stochastic Integration Filter measurement prediction step. Uses
         stochastic integration to estimate a Gaussian distributed predicted measurement.
@@ -959,6 +959,9 @@ class StochasticIntegrationUpdater(RandomMixIn, KalmanUpdater):
         random_state : :data:`~stonesoup.random.SeedType`, optional
             Random state used for stochastic integration. Default `None`, where the updater's own
             random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -967,7 +970,7 @@ class StochasticIntegrationUpdater(RandomMixIn, KalmanUpdater):
 
         """
 
-        rng = self._get_random_state(random_state)
+        rng = self._get_random_state(random_state, default_random_state)
         measurement_model = self._check_measurement_model(measurement_model)
         Sp = np.linalg.cholesky(predicted_state.covar)
         nx = len(predicted_state.mean)

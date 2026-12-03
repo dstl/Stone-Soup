@@ -167,3 +167,19 @@ def test_kalman_proposal_seeding():
         lambda seed: KalmanProposal(KalmanPredictor(cv), KalmanUpdater(lg), seed=seed),
         lambda proposal, random_state: proposal.rvs(
             prior, measurement=detection, random_state=random_state).state_vector)
+
+
+def test_dynamics_proposal_seeding():
+    timestamp = datetime.datetime(2026, 1, 1)
+    nparts = 20
+    prior = ParticleState(
+        StateVectors(np.vstack([np.linspace(0, 10, nparts), np.ones(nparts)])),
+        weight=np.full(nparts, 1 / nparts), timestamp=timestamp)
+
+    # Proposal isn't seeded (doesn't draw itself), but passes random state argument on to its
+    # transition model
+    check_seeding(
+        lambda seed: DynamicsProposal(ConstantVelocity(0.1, seed=seed)),
+        lambda proposal, random_state: proposal.rvs(
+            prior, noise=True, time_interval=datetime.timedelta(seconds=1),
+            random_state=random_state).state_vector)

@@ -119,3 +119,21 @@ def test_no_tracks_probability(associator):
 
     # Since no Tracks went in, there should be no associations
     assert not associations
+
+
+def test_probability_passes_kwargs(associator):
+    from unittest import mock
+    timestamp = datetime.datetime(2026, 1, 1)
+    tracks = {Track([GaussianState(
+        np.array([[0, 0, 0, 0]]), np.diag([1, 0.1, 1, 0.1]), timestamp)])}
+    detections = {Detection(np.array([[0, 0]]), timestamp)}
+    random_state = np.random.RandomState(1)
+
+    hypothesiser = associator.hypothesiser
+    with mock.patch.object(
+            hypothesiser, 'hypothesise', wraps=hypothesiser.hypothesise) as hypothesise:
+        associator.associate(tracks, detections, timestamp, random_state=random_state)
+    # e.g. so random state reaches the hypothesiser's predictor and updater
+    assert hypothesise.call_count == len(tracks)
+    assert all(call.kwargs.get('random_state') is random_state
+               for call in hypothesise.call_args_list)

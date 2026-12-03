@@ -110,7 +110,7 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
 
     @instance_lru_cache()
     def predict_measurement(self, predicted_state, measurement_model=None, measurement_noise=True,
-                            **kwargs):
+                            random_state=None, default_random_state=None, **kwargs):
         r"""Predict the measurement implied by the predicted state mean
 
         Parameters
@@ -122,6 +122,12 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
             is used
         measurement_noise : bool
             Whether to include measurement noise :math:`R` when generating ensemble. Default `True`
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state passed to the measurement model, overriding its seed. Default `None`
+            (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -132,14 +138,16 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
         # If a measurement model is not specified then use the one that's
         # native to the updater
         measurement_model = self._check_measurement_model(measurement_model)
+        # Passed on to (unseeded) measurement model, for measurement noise
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
 
         # Propagate each vector through the measurement model.
         pred_meas_ensemble = measurement_model.function(
-            predicted_state, noise=measurement_noise, **kwargs)
+            predicted_state, noise=measurement_noise, **random_kwargs, **kwargs)
 
         return MeasurementPrediction.from_state(predicted_state, state_vector=pred_meas_ensemble)
 
-    def update(self, hypothesis, random_state=None, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         r"""The Ensemble Kalman update method. The Ensemble Kalman filter
         simply uses the Kalman Update scheme
         to evolve a set or Ensemble
@@ -157,6 +165,9 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the measurement ensemble (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
 
         Returns
@@ -165,9 +176,8 @@ class EnsembleUpdater(RandomMixIn, KalmanUpdater):
             The posterior state which contains an ensemble of state vectors
             and a timestamp.
         """
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         # Assigning more readable variable names
         hypothesis = self._check_measurement_prediction(hypothesis, **kwargs)
@@ -261,7 +271,7 @@ class EnsembleSqrtUpdater(EnsembleUpdater):
     Physica. D, 237(8), 1021–1028.  (2008)
     """
 
-    def update(self, hypothesis, random_state=None, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         r"""The Ensemble Square Root Kalman update method. The Ensemble Square
         Root filter propagates the mean and square root covariance through time,
         and samples a new ensemble. This has the advantage of not perturbing the
@@ -279,6 +289,9 @@ class EnsembleSqrtUpdater(EnsembleUpdater):
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the posterior ensemble (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -286,9 +299,8 @@ class EnsembleSqrtUpdater(EnsembleUpdater):
             The posterior state which contains an ensemble of state vectors
             and a timestamp.
         """
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         # More readable variable names
         hypothesis = self._check_measurement_prediction(hypothesis, **kwargs)

@@ -3,6 +3,7 @@ from abc import abstractmethod
 import numpy as np
 
 from .base import Sampler
+from ..random import RandomMixIn
 from ..base import Property
 from ..models.measurement.linear import LinearModel
 from ..functions import jacobian, gm_sample
@@ -31,7 +32,7 @@ class DetectionSampler(Sampler):
         raise NotImplementedError
 
 
-class GaussianDetectionParticleSampler(DetectionSampler):
+class GaussianDetectionParticleSampler(RandomMixIn, DetectionSampler):
     """Particle sampler using Gaussian detections to initialise the distribution.
 
     Particle sampler that is preloaded with the :func:`~.functions.gm_sample` method for sampling
@@ -43,7 +44,7 @@ class GaussianDetectionParticleSampler(DetectionSampler):
         default=1,
         doc="Number of samples to return")
 
-    def sample(self, detections, random_state=None, **kwargs):
+    def sample(self, detections, random_state=None, default_random_state=None, **kwargs):
         """Samples from a Gaussian mixture around detections
 
         Parameters
@@ -51,6 +52,12 @@ class GaussianDetectionParticleSampler(DetectionSampler):
         detections : :class:`~.Detection` or set of :class:`~.Detection`
             Detections forming the distribution to sample from. Equal component weighting is
             assumed.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to sample. Default `None`, where the sampler's own random state is
+            used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the sampler is unseeded, typically that of the component using it
+            (see :mod:`stonesoup.random`).
         Returns
         -------
         : :class:`~.ParticleState`
@@ -89,7 +96,8 @@ class GaussianDetectionParticleSampler(DetectionSampler):
                             covars=dist_covar,
                             weights=weights,
                             size=self.nsamples,
-                            random_state=random_state)
+                            random_state=self._get_random_state(
+                                random_state, default_random_state))
 
         particles = ParticleState(state_vector=StateVectors(samples),
                                   weight=np.array([1 / self.nsamples] * self.nsamples),

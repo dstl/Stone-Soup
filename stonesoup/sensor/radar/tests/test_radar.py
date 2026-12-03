@@ -1257,7 +1257,42 @@ def test_aesaradar_seeding():
 
     def call(radar, random_state):
         random_state = random_state if random_state is None else make_random_state(random_state)
-        return [len(radar.measure({target}, noise=False, random_state=random_state))
+        # Measurement model unseeded, so its noise must be driven by the radar's random state
+        return [[detection.state_vector
+                 for detection in radar.measure({target}, random_state=random_state)]
                 for _ in range(20)]
 
     check_seeding(factory, call)
+
+
+def test_aesaradar_seeded_measurement_model():
+    from ....tests.seeding import assert_global_random_state_unchanged
+    # Close target, so detection (drawn using radar's random state) is near certain
+    target = GroundTruthState([7.5e3, 1e3, 2e3], timestamp=datetime.datetime(2026, 1, 1))
+
+    def factory(model_seed, radar_seed):
+        return AESARadar(
+            antenna_gain=30, position=StateVector([0.0] * 3), orientation=StateVector([0.0] * 3),
+            frequency=100e6, number_pulses=5, duty_cycle=0.1, band_width=30e6,
+            beam_width=np.deg2rad(10), probability_false_alarm=1e-6, rcs=10, receiver_noise=3,
+            swerling_on=False, beam_shape=Beam2DGaussian(peak_power=50e3),
+            beam_transition_model=StationaryBeam(centre=[np.deg2rad(15), np.deg2rad(20)]),
+            measurement_model=LinearGaussian(
+                noise_covar=np.diag([1, 1, 1]), mapping=[0, 1, 2], ndim_state=3, seed=model_seed),
+            seed=radar_seed)
+
+    def noise(radar, n=10):
+        detections = [detection for _ in range(n) for detection in radar.measure({target})]
+        assert len(detections) == n
+        return [detection.state_vector - detection.measurement_model.function(target)
+                for detection in detections]
+
+    with assert_global_random_state_unchanged():
+        draws = noise(factory(1, 2))
+        # Seeded model's noise not repeated (despite model being copied for each measurement)
+        assert len({tuple(np.ravel(draw)) for draw in draws}) == len(draws)
+        # Seeded model's random state used for noise, rather than radar's
+        assert np.array_equal(draws, noise(factory(1, 3)))
+        # Unseeded model uses radar's
+        assert np.array_equal(noise(factory(None, 2)), noise(factory(None, 2)))
+        assert not np.array_equal(noise(factory(None, 2)), noise(factory(None, 3)))

@@ -127,3 +127,22 @@ def test_simple_detection_simulator_seeding(transition_model1, measurement_model
             SingleTargetGroundTruthSimulator(transition_model1, initial_state, number_steps=20),
             measurement_model, meas_range, detection_probability=0.5, clutter_rate=2, seed=seed),
         call)
+
+
+def test_simple_detection_simulator_model_seeding(transition_model1):
+    from ...models.measurement.linear import LinearGaussian
+    initial_state = State(
+        np.array([[0], [0], [0], [0]]), timestamp=datetime.datetime(2026, 1, 1))
+    meas_range = np.array([[-1, 1], [-1, 1]]) * 50
+
+    def call(simulator, random_state):
+        return [sorted(np.ravel(detection.state_vector).tolist() for detection in detections)
+                for _, detections in simulator.detections_gen(random_state)]
+
+    # Measurement model unseeded, so its noise must be driven by the simulator's random state
+    check_seeding(
+        lambda seed: SimpleDetectionSimulator(
+            SingleTargetGroundTruthSimulator(transition_model1, initial_state, number_steps=10),
+            LinearGaussian(4, [0, 2], np.eye(2)), meas_range, detection_probability=1,
+            clutter_rate=0, seed=seed),
+        call)

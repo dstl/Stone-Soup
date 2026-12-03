@@ -183,7 +183,7 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
     """
     number_steps: int = Property(doc="Number of recursive steps")
 
-    def update(self, hypothesis, random_state=None, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         r"""The BayesianRecursiveEnsembleUpdater update method. The Ensemble Kalman filter
         simply uses the Kalman Update scheme
         to evolve a set or Ensemble
@@ -203,6 +203,9 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
             predicting the measurement. Default `None`, where the updater's own
             random state is used to generate the measurement ensembles (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -210,9 +213,8 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
             The posterior state which contains an ensemble of state vectors
             and a timestamp.
         """
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         # Assigning more readable variable names
         hypothesis = self._check_measurement_prediction(hypothesis, **kwargs)

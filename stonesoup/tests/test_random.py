@@ -108,3 +108,64 @@ def test_assert_global_random_state_unchanged():
     with pytest.raises(AssertionError, match="NumPy"):
         with assert_global_random_state_unchanged():
             np.random.random()
+
+
+def test_get_random_kwargs():
+    class Component(RandomMixIn, Base):
+        pass
+
+    # Nothing seeded: global random state, nothing passed on
+    rng, kwargs = Component()._get_random_kwargs()
+    assert rng is np.random.mtrand._rand
+    assert kwargs == {}
+
+    # Seeded: own random state passed on as default
+    component = Component(seed=1)
+    rng, kwargs = component._get_random_kwargs()
+    assert rng is component.random_state
+    assert kwargs == {'default_random_state': rng}
+
+    # Inherited default passed on as default, but own seed takes precedence
+    default = np.random.default_rng(2)
+    rng, kwargs = Component()._get_random_kwargs(default_random_state=default)
+    assert rng is default
+    assert kwargs == {'default_random_state': default}
+    assert component._get_random_kwargs(default_random_state=default)[0] \
+        is component.random_state
+
+    # Argument: takes precedence, passed on as override (an integer resolved once)
+    rng, kwargs = component._get_random_kwargs(3, default)
+    assert isinstance(rng, np.random.RandomState)
+    assert kwargs == {'random_state': rng}
+
+
+@pytest.mark.parametrize('component_seed, model_seed, expected_seed', [
+    (2, None, 2),  # Unseeded model inherits component's random state
+    (None, 1, 1),  # Model's own seed
+    (2, 1, 1),  # Most specific seed (model's) used
+])
+def test_model_inherits_random_state(component_seed, model_seed, expected_seed):
+    from ..models.measurement.linear import LinearGaussian
+    from ..random import random_state_to_dict
+
+    class Component(RandomMixIn, Base):
+        model: LinearGaussian = Property()
+
+        def draw(self, random_state=None):
+            rng, random_kwargs = self._get_random_kwargs(random_state)
+            return self.model.rvs(10, **random_kwargs)
+
+    def model(seed=None):
+        return LinearGaussian(2, [0, 1], np.eye(2), seed=seed)
+
+    with assert_global_random_state_unchanged():
+        component = Component(model(model_seed), seed=component_seed)
+        assert np.array_equal(component.draw(), model(expected_seed).rvs(10))
+        if model_seed is not None and component_seed is not None:
+            # Component's random state not used
+            state = random_state_to_dict(component.random_state)
+            component.draw()
+            np.testing.assert_equal(random_state_to_dict(component.random_state), state)
+        # Argument overrides both
+        assert np.array_equal(Component(model(model_seed), seed=component_seed).draw(3),
+                              model(3).rvs(10))

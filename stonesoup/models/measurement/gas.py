@@ -118,7 +118,7 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
         return 1
 
     def function(self, state: State, noise: Union[bool, np.ndarray] = False, random_state=None,
-                 **kwargs) -> Union[StateVector, StateVectors]:
+                 default_random_state=None, **kwargs) -> Union[StateVector, StateVectors]:
         r"""Model function :math:`h(\vec{x}_t,\vec{v}_t)`
 
         Parameters
@@ -132,6 +132,12 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             if 'True', the output of :meth:`~.Model.rvs` is added). If `False`,
             then the model also does not consider the :attr:`sensing_threshold`
             and :attr:`missed_detection_probability`
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for noise and missed detections, taking precedence over the
+            model's own (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the model is unseeded, typically that of the component using the
+            model (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -156,7 +162,7 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
         C = np.atleast_2d(C)
 
         if noise:
-            rng = self._get_random_state(random_state)
+            rng = self._get_random_state(random_state, default_random_state)
             C += self.rvs(state=C.view(StateVectors),
                           num_samples=state.state_vector.shape[1],
                           random_state=rng,
@@ -261,7 +267,8 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
         return super().pdf(state1, state2, **kwargs)
 
     def rvs(self, state: Union[StateVector, StateVectors], num_samples: int = 1,
-            random_state=None, **kwargs) -> Union[StateVector, StateVectors]:
+            random_state=None, default_random_state=None,
+            **kwargs) -> Union[StateVector, StateVectors]:
         r"""Model noise/sample generation function
 
         Generates noise samples from the model. For this noise, the magnitude
@@ -277,6 +284,11 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             to scale the noise term.
         num_samples: scalar, optional
             The number of samples to be generated (the default is 1).
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state, taking precedence over the model's own (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the model is unseeded, typically that of the component using the
+            model (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -288,7 +300,7 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
         noise = norm.rvs(loc=np.zeros(self.ndim_meas),
                          scale=np.ravel(state*self.standard_deviation_percentage),
                          size=num_samples,
-                         random_state=self._get_random_state(random_state))
+                         random_state=self._get_random_state(random_state, default_random_state))
 
         noise = np.atleast_2d(noise)
 

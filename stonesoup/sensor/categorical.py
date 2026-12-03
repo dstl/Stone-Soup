@@ -29,7 +29,8 @@ class HMMSensor(RandomMixIn, Sensor):
     def ndim_meas(self):
         return self.measurement_model.ndim_meas
 
-    def measure(self, ground_truths, noise: bool = True, random_state=None, **kwargs):
+    def measure(self, ground_truths, noise: bool = True, random_state=None,
+                default_random_state=None, **kwargs):
         r"""Generate a categorical measurement for a given set of true categorical state.
 
         Parameters
@@ -45,8 +46,11 @@ class HMMSensor(RandomMixIn, Sensor):
             If `False`, the resultant distribution is returned.
         random_state : :data:`~stonesoup.random.SeedType`, optional
             Random state used to sample measurement categories, and passed to the measurement
-            model. Default `None`, where the sensor's own random state is used to sample (see
+            model. Default `None`, where the sensor's own random state is used (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the sensor is unseeded, typically that of the component using it
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -58,9 +62,8 @@ class HMMSensor(RandomMixIn, Sensor):
         """
 
         detections = OrderedSet()
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         for truth in ground_truths:
             timestamp = truth.timestamp

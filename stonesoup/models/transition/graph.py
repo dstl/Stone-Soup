@@ -10,7 +10,7 @@ from stonesoup.functions.graph import normalise_re
 from stonesoup.models.base import TimeVariantModel
 from stonesoup.models.transition import TransitionModel
 from stonesoup.models.transition.linear import LinearGaussianTransitionModel
-from stonesoup.random import RandomMixIn, make_random_state
+from stonesoup.random import RandomMixIn
 from stonesoup.types.array import StateVector, StateVectors
 from stonesoup.types.graph import RoadNetwork
 from stonesoup.types.numeric import Probability
@@ -70,16 +70,16 @@ class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, Time
     def ndim_state(self):
         return self.transition_model.ndim + 3
 
-    def function(self, state, noise=False, **kwargs):
+    def function(self, state, noise=False, random_state=None, default_random_state=None,
+                 **kwargs):
 
         num_particles = state.state_vector.shape[1]
-        if kwargs.get('random_state') is not None:
-            # Single random state, for noise and destination sampling
-            kwargs['random_state'] = make_random_state(kwargs['random_state'])
+        # Single random state, for noise and destination sampling
+        rng = self._get_random_state(random_state, default_random_state)
 
         if isinstance(noise, bool) or noise is None:
             if noise:
-                noise = self.rvs(num_samples=num_particles, **kwargs)
+                noise = self.rvs(num_samples=num_particles, random_state=rng, **kwargs)
             else:
                 noise = 0
 
@@ -102,7 +102,6 @@ class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, Time
                 v_dest[edge] |= {dest for (_, dest), _ in filtered_paths}
 
             # Perform destination sampling
-            rng = self._get_random_state(kwargs.get('random_state'))
             resample_inds = np.flatnonzero(
                 rng.binomial(1, float(self.destination_resample_probability), num_particles)
             )
@@ -135,8 +134,8 @@ class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, Time
 
         return new_state_vectors
 
-    def rvs(self, num_samples: int = 1, random_state=None, **kwargs) ->\
-            Union[StateVector, StateVectors]:
+    def rvs(self, num_samples: int = 1, random_state=None, default_random_state=None,
+            **kwargs) -> Union[StateVector, StateVectors]:
 
         covar = self._covar(**kwargs)
 
@@ -146,7 +145,7 @@ class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, Time
 
         noise = multivariate_normal.rvs(
             np.zeros(self.ndim), covar, num_samples,
-            random_state=self._get_random_state(random_state))
+            random_state=self._get_random_state(random_state, default_random_state))
 
         noise = np.atleast_2d(noise)
 

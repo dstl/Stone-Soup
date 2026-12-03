@@ -289,11 +289,11 @@ class MultiMeasurementInitiator(GaussianInitiator):
 
         if self.holding_tracks:
             associations = self.data_associator.associate(
-                self.holding_tracks, detections, timestamp)
+                self.holding_tracks, detections, timestamp, **kwargs)
 
             for track, hypothesis in associations.items():
                 if hypothesis:
-                    state_post = self.updater.update(hypothesis)
+                    state_post = self.updater.update(hypothesis, **kwargs)
                     track.append(state_post)
                     associated_detections.add(hypothesis.measurement)
                 else:
@@ -307,7 +307,7 @@ class MultiMeasurementInitiator(GaussianInitiator):
             self.holding_tracks -= self.deleter.delete_tracks(self.holding_tracks)
 
         self.holding_tracks |= self.initiator.initiate(
-            detections - associated_detections, timestamp)
+            detections - associated_detections, timestamp, **kwargs)
 
         return sure_tracks
 
@@ -365,7 +365,8 @@ class GaussianParticleInitiator(RandomMixIn, ParticleInitiator):
     def weight(self):
         return Probability(1 / self.number_particles)
 
-    def initiate(self, detections, timestamp, random_state=None, **kwargs):
+    def initiate(self, detections, timestamp, random_state=None, default_random_state=None,
+                 **kwargs):
         """Initiates tracks given unassociated measurements
 
         Parameters
@@ -375,16 +376,19 @@ class GaussianParticleInitiator(RandomMixIn, ParticleInitiator):
         timestamp: datetime.datetime
             Current timestamp
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used to sample states. Default `None`, where the initiator's own
-            random state is used (see :mod:`stonesoup.random`).
+            Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
+            where the initiator's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the initiator is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : set of :class:`~.Track`
             A list of new tracks with a initial :class:`~.ParticleState`
         """
-        tracks = self.initiator.initiate(detections, timestamp, **kwargs)
-        rng = self._get_random_state(random_state)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        tracks = self.initiator.initiate(detections, timestamp, **random_kwargs, **kwargs)
 
         for track in tracks:
             gaussian_state = GaussianState(track.state_vector,
@@ -555,7 +559,8 @@ class EnsembleInitiator(RandomMixIn, GaussianInitiator):
         self.prior_state = EnsembleState.from_gaussian_state(
             state, self.ensemble_size, random_state=self._get_random_state())
 
-    def initiate(self, detections, timestamp, random_state=None, **kwargs):
+    def initiate(self, detections, timestamp, random_state=None, default_random_state=None,
+                 **kwargs):
         """Initiates tracks given unassociated measurements
 
         Parameters
@@ -565,16 +570,19 @@ class EnsembleInitiator(RandomMixIn, GaussianInitiator):
         timestamp: datetime.datetime
             Current timestamp
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used to sample states. Default `None`, where the initiator's own
-            random state is used (see :mod:`stonesoup.random`).
+            Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
+            where the initiator's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the initiator is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : set of :class:`~.Track`
             A list of new tracks with an initial :class:`~.EnsembleState`
         """
-        tracks = self.initiator.initiate(detections, timestamp, **kwargs)
-        rng = self._get_random_state(random_state)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        tracks = self.initiator.initiate(detections, timestamp, **random_kwargs, **kwargs)
 
         for track in tracks:
             gaussian_state = GaussianState(track.state_vector,

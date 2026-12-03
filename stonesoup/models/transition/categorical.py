@@ -35,7 +35,7 @@ class MarkovianTransitionModel(RandomMixIn, TransitionModel):
         self.transition_matrix = self.transition_matrix / np.sum(self.transition_matrix, axis=0)
 
     def function(self, state, time_interval: timedelta = None, noise: bool = False,
-                 random_state=None, **kwargs):
+                 random_state=None, default_random_state=None, **kwargs):
         r"""Applies the linear transformation:
 
         .. math::
@@ -62,6 +62,9 @@ class MarkovianTransitionModel(RandomMixIn, TransitionModel):
         random_state : :data:`~stonesoup.random.SeedType`, optional
             Random state used to sample the category. Default `None`, where the model's own random
             state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the model is unseeded, typically that of the component using the
+            model (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -77,7 +80,8 @@ class MarkovianTransitionModel(RandomMixIn, TransitionModel):
 
         if noise:
             rv = multinomial(n=1, p=new_vector.flatten())
-            return StateVector(rv.rvs(size=1, random_state=self._get_random_state(random_state)))
+            rng = self._get_random_state(random_state, default_random_state)
+            return StateVector(rv.rvs(size=1, random_state=rng))
         else:
             return StateVector(new_vector)
 

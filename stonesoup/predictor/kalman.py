@@ -581,7 +581,8 @@ class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
     _transition_and_control_function = UnscentedKalmanPredictor._transition_and_control_function
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, control_input=None, random_state=None, **kwargs):
+    def predict(self, prior, timestamp=None, control_input=None, random_state=None,
+                default_random_state=None, **kwargs):
         r"""The stochastic integration version of the predict step
 
         Parameters
@@ -595,6 +596,9 @@ class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
         random_state : :data:`~stonesoup.random.SeedType`, optional
             Random state used for stochastic integration. Default `None`, where the predictor's own
             random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the predictor is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
         **kwargs : various, optional
             These are passed to :meth:`~.TransitionModel.covar`
 
@@ -605,7 +609,7 @@ class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
             state covariance :math:`P_{k|k-1}`
         """
 
-        rng = self._get_random_state(random_state)
+        rng = self._get_random_state(random_state, default_random_state)
         nx = np.size(prior.mean, 0)
         Sp = np.linalg.cholesky(prior.covar)
         Ix = np.zeros((nx, 1))

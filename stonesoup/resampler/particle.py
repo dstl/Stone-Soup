@@ -16,7 +16,8 @@ class SystematicResampler(RandomMixIn, Resampler):
 
     """
 
-    def resample(self, particles, nparts=None, random_state=None, **kwargs):
+    def resample(self, particles, nparts=None, random_state=None, default_random_state=None,
+                 **kwargs):
         """
         Resample the particles
 
@@ -49,7 +50,7 @@ class SystematicResampler(RandomMixIn, Resampler):
         cdf += max_log_value
 
         # Pick random starting point
-        u_i = self._get_random_state(random_state).uniform(0, 1 / nparts)
+        u_i = self._get_random_state(random_state, default_random_state).uniform(0, 1 / nparts)
 
         # Cycle through the cumulative distribution and copy the particle
         # that pushed the score over the current value
@@ -120,7 +121,8 @@ class MultinomialResampler(RandomMixIn, Resampler):
     and existing particles respectively.
     """
 
-    def resample(self, particles, nparts=None, random_state=None, **kwargs):
+    def resample(self, particles, nparts=None, random_state=None, default_random_state=None,
+                 **kwargs):
         """Resample the particles
 
         Parameters
@@ -152,7 +154,7 @@ class MultinomialResampler(RandomMixIn, Resampler):
         cdf += max_log_value
 
         # Pick random points for each of the particles
-        u_j = self._get_random_state(random_state).random(nparts)
+        u_j = self._get_random_state(random_state, default_random_state).random(nparts)
 
         # Pick particles that represent the chosen point from the CDF
         index = weight_order[np.searchsorted(cdf, np.log(u_j))]
@@ -170,7 +172,8 @@ class StratifiedResampler(RandomMixIn, Resampler):
 
     """
 
-    def resample(self, particles, nparts=None, random_state=None, **kwargs):
+    def resample(self, particles, nparts=None, random_state=None, default_random_state=None,
+                 **kwargs):
         """Resample the particles
 
         Parameters
@@ -205,7 +208,8 @@ class StratifiedResampler(RandomMixIn, Resampler):
         s_l = np.arange(nparts) * (1 / nparts)
 
         # Independently pick a point in each stratum
-        u_j = self._get_random_state(random_state).uniform(s_l, s_l + (1 / nparts))
+        rng = self._get_random_state(random_state, default_random_state)
+        u_j = rng.uniform(s_l, s_l + (1 / nparts))
 
         # Pick particles that represent the chosen point from the CDF
         index = weight_order[np.searchsorted(cdf, np.log(u_j))]
@@ -237,7 +241,8 @@ class ResidualResampler(RandomMixIn, Resampler):
                                                doc="Method used to resample particles from the "
                                                    "residuals.")
 
-    def resample(self, particles, nparts=None, random_state=None, **kwargs):
+    def resample(self, particles, nparts=None, random_state=None, default_random_state=None,
+                 **kwargs):
         """Resample the particles.
         For ResidualResampler, `nparts` must equal len(`particles`)
 
@@ -297,7 +302,7 @@ class ResidualResampler(RandomMixIn, Resampler):
             # Normalise residual weights
             normalised_r_weights = r_weights * 1/sum(r_weights)
 
-            rng = self._get_random_state(random_state)
+            rng = self._get_random_state(random_state, default_random_state)
             r_log_weights = np.log(normalised_r_weights)
             weight_order = np.argsort(r_log_weights, kind='stable')
             max_log_value = r_log_weights[weight_order[-1]]

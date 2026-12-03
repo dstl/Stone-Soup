@@ -11,7 +11,7 @@ from ...models.transition.linear import ConstantVelocity
 from ...predictor.particle import (
     ParticlePredictor, ParticleFlowKalmanPredictor, BernoulliParticlePredictor, SMCPHDPredictor,
     SMCPHDBirthSchemeEnum, VisibilityInformedBernoulliParticlePredictor)
-from ...types.array import StateVector
+from ...types.array import StateVector, StateVectors
 from ...types.numeric import Probability
 from ...types.particle import Particle
 from ...types.prediction import ParticleStatePrediction, BernoulliParticleStatePrediction
@@ -472,3 +472,50 @@ def test_smcphd(birth_scheme):
     assert np.allclose(eval_prediction.state_vector, prediction.state_vector)
     # Check that the weights are correct
     assert np.allclose(prediction.log_weight, eval_prediction.log_weight)
+
+
+def _seeding_prior(timestamp, nparts=20):
+    return ParticleState(
+        StateVectors(np.vstack([np.linspace(0, 10, nparts), np.ones(nparts)])),
+        weight=np.full(nparts, 1 / nparts), timestamp=timestamp)
+
+
+@pytest.mark.parametrize('measurement', [False, True], ids=['no_measurement', 'measurement'])
+def test_particle_predictor_seeding(measurement):
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    new_timestamp = timestamp + datetime.timedelta(seconds=1)
+    prior = _seeding_prior(timestamp)
+    kwargs = {'measurement': Detection([[5]], timestamp=new_timestamp)} if measurement else {}
+
+    # Predictor isn't seeded (doesn't draw itself), but passes random state argument on to its
+    # transition model (via its proposal)
+    check_seeding(
+        lambda seed: ParticlePredictor(ConstantVelocity(0.1, seed=seed)),
+        lambda predictor, random_state: predictor.predict(
+            prior, timestamp=new_timestamp, random_state=random_state, **kwargs).state_vector)
+
+
+@pytest.mark.parametrize('birth_scheme', SMCPHDBirthSchemeEnum)
+def test_smcphd_predictor_seeding(birth_scheme):
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    prior = _seeding_prior(timestamp)
+
+    def factory(seed):
+        # Birth sampler with own (local) random state, so births vary only with predictor's
+        birth_sampler = ParticleSampler(
+            distribution_func=np.random.default_rng(1).multivariate_normal,
+            params={'mean': np.array([20., 0.]), 'cov': np.diag([10. ** 2, 1. ** 2])},
+            ndim_state=2)
+        # Transition model unseeded, so its noise must be driven by the predictor's random state
+        return SMCPHDPredictor(
+            transition_model=ConstantVelocity(0.1), death_probability=Probability(0.01),
+            birth_probability=Probability(0.5), birth_rate=0.05, birth_sampler=birth_sampler,
+            birth_func_num_samples_field='size', birth_scheme=birth_scheme, seed=seed)
+
+    check_seeding(
+        factory,
+        lambda predictor, random_state: predictor.predict(
+            prior, timestamp=timestamp + datetime.timedelta(seconds=1),
+            random_state=random_state).state_vector)

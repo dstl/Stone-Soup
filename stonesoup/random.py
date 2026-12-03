@@ -1,14 +1,31 @@
 """Random number generation in Stone Soup.
 
-Components which use random numbers have a :attr:`seed` property, and methods which draw random
-numbers accept an optional ``random_state`` argument. The random state used is, in order of
-precedence:
+Components which draw random numbers themselves (or create sub-components which do, which
+can't be seeded directly) have a :attr:`seed` property, and methods which draw random numbers
+accept optional ``random_state`` and ``default_random_state`` arguments. The random state used
+is, in order of precedence:
 
 1. the ``random_state`` argument passed to the method (which is also passed on to any
-   sub-components the method uses, e.g. models);
+   sub-components the method uses, e.g. models, overriding their seeds);
 2. the component's own random state, created from its :attr:`seed`;
-3. NumPy's global random state (as set by :func:`numpy.random.seed`), for backwards
+3. the ``default_random_state`` argument, which is the random state of the component using this
+   one (so an unseeded sub-component, e.g. a model, inherits the random state of whatever is
+   using it);
+4. NumPy's global random state (as set by :func:`numpy.random.seed`), for backwards
    compatibility.
+
+So the most specific seed is used. For example, a seeded sensor's measurement noise uses the
+measurement model's seed if it has one, and otherwise the sensor's. This covers models which
+can't be seeded directly (e.g. a radar's measurement model, created by the radar).
+
+Components which don't draw random numbers themselves (e.g. particle predictors, data
+associators, hypothesisers) don't have a seed, but pass these arguments on to their
+sub-components. So, for example, a particle filter's random numbers are controlled by seeding
+its transition model and updater (whose random state is used for noise in predicted
+measurements, and by an unseeded resampler and regulariser), or by passing a ``random_state``
+argument. A seeded model shared between components (e.g. a transition
+model used both to simulate ground truth and in a tracker's predictor) draws from the same random
+state for both, so use separate models for independent random numbers.
 
 A seed, or ``random_state`` argument, can be an integer, or either NumPy's legacy
 :class:`numpy.random.RandomState` or newer :class:`numpy.random.Generator`. A
@@ -28,14 +45,32 @@ subclasses), and draw random numbers via the random state returned by
     class Foo(RandomMixIn, Base):
         bar: float = Property(doc="Bar")
 
-        def do_something(self, random_state=None):
-            rng = self._get_random_state(random_state)
+        def do_something(self, random_state=None, default_random_state=None):
+            rng = self._get_random_state(random_state, default_random_state)
             return rng.normal(scale=self.bar)
 
-Only pass a ``random_state`` on to sub-components (e.g. models) when a ``random_state``
-argument is given, so that sub-components otherwise still use their own seed. When passing it
-on, pass the resolved random state, so that an integer gives a single random state shared with
-the sub-components (rather than each creating identical random states from the same integer).
+Components which use sub-components that draw random numbers (e.g. models, resamplers) pass on
+their random state with the keyword arguments from :meth:`RandomMixIn._get_random_kwargs`, and
+draw any of their own random numbers from the random state it returns:
+
+.. code-block:: python
+
+    def measure(self, truths, random_state=None, default_random_state=None):
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        return [self.model.function(truth, noise=True, **random_kwargs)
+                for truth in truths if rng.random() < self.probability_detection]
+
+These pass a ``random_state`` argument on as ``random_state`` (overriding sub-components'
+seeds), and otherwise the component's own (or inherited) random state as
+``default_random_state`` (used only by unseeded sub-components). They are empty if neither, so
+nothing is passed on when nothing is seeded. The resolved random state is passed on, so that an
+integer gives a single random state shared with the sub-components (rather than each creating
+identical random states from the same integer).
+
+Components which don't draw random numbers themselves, but use sub-components which may, don't
+subclass :class:`RandomMixIn`, and just pass on the keyword arguments they're given. So methods
+which may draw random numbers, directly or via sub-components, accept arbitrary keyword
+arguments (``**kwargs``).
 
 So that both :class:`~numpy.random.RandomState` and :class:`~numpy.random.Generator` work, only
 methods common to both should be used, e.g. :meth:`~numpy.random.Generator.random` (not
@@ -55,6 +90,9 @@ __all__ = ['SeedType', 'make_random_state', 'resolve_random_state', 'RandomMixIn
 
 #: Types which can be used as a seed, or ``random_state`` argument.
 SeedType = Union[int, np.random.RandomState, np.random.Generator]
+
+# NumPy's global (legacy) random state, as used by `numpy.random.*` functions
+_GLOBAL_RANDOM_STATE = np.random.mtrand._rand
 
 
 def make_random_state(seed: SeedType) -> Union[np.random.RandomState, np.random.Generator]:
@@ -102,8 +140,7 @@ optional
     if random_state is None:
         random_state = default
     if random_state is None:
-        # NumPy's global (legacy) random state, as used by `numpy.random.*` functions
-        return np.random.mtrand._rand
+        return _GLOBAL_RANDOM_STATE
     return make_random_state(random_state)
 
 
@@ -123,17 +160,71 @@ class RandomMixIn(Base):
         doc="Seed for random number generation. Either an integer, used to create a "
             ":class:`numpy.random.RandomState`, or a :class:`numpy.random.RandomState` or "
             ":class:`numpy.random.Generator`, which is used directly (and so can be shared). "
-            "Default `None`, where NumPy's global random state is used.")
+            "Default `None`, where the random state of whatever is using this component is "
+            "used, if any, otherwise NumPy's global random state (see "
+            ":mod:`stonesoup.random`).")
 
     @seed.setter
     def seed(self, value):
         self._property_seed = value
         self.random_state = None if value is None else make_random_state(value)
 
-    def _get_random_state(self, random_state=None):
-        """Return random state to use: `random_state` if not `None`, otherwise the component's
-        own, otherwise NumPy's global random state (see :func:`resolve_random_state`)."""
-        return resolve_random_state(random_state, self.random_state)
+    def _get_random_state(self, random_state=None, default_random_state=None):
+        """Return random state to use.
+
+        Parameters
+        ----------
+        random_state : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`, \
+optional
+            Random state, typically passed as an argument, which takes precedence.
+        default_random_state : :class:`numpy.random.RandomState` or \
+:class:`numpy.random.Generator`, optional
+            Random state used if `random_state` is `None` and the component is unseeded,
+            typically inherited from the component using this one.
+
+        Returns
+        -------
+        : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`
+            `random_state` if not `None`, otherwise the component's own random state, otherwise
+            `default_random_state`, otherwise NumPy's global random state (see
+            :func:`resolve_random_state`).
+        """
+        own = self.random_state if self.random_state is not None else default_random_state
+        return resolve_random_state(random_state, own)
+
+    def _get_random_kwargs(self, random_state=None, default_random_state=None):
+        """Return random state to use, and keyword arguments to pass it on to sub-components.
+
+        Parameters
+        ----------
+        random_state : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`, \
+optional
+            Random state, typically passed as an argument, which takes precedence.
+        default_random_state : :class:`numpy.random.RandomState` or \
+:class:`numpy.random.Generator`, optional
+            Random state used if `random_state` is `None` and the component is unseeded,
+            typically inherited from the component using this one.
+
+        Returns
+        -------
+        : :class:`numpy.random.RandomState` or :class:`numpy.random.Generator`
+            `random_state` if not `None`, otherwise the component's own random state, otherwise
+            `default_random_state`, otherwise NumPy's global random state (see
+            :func:`resolve_random_state`).
+        : dict
+            Keyword arguments to pass the random state on to sub-components with: as
+            ``random_state`` if `random_state` given (overriding sub-components' seeds),
+            otherwise as ``default_random_state`` (used only by unseeded sub-components), or
+            empty if NumPy's global random state (so nothing is passed on when nothing is
+            seeded).
+        """
+        rng = self._get_random_state(random_state, default_random_state)
+        if random_state is not None:
+            return rng, {'random_state': rng}
+        elif rng is not _GLOBAL_RANDOM_STATE:
+            return rng, {'default_random_state': rng}
+        else:
+            return rng, {}
 
 
 def random_state_to_dict(random_state: Union[np.random.RandomState, np.random.Generator]) -> dict:

@@ -14,7 +14,7 @@ from ..base import Property
 from ..models.transition import TransitionModel
 from ..proposal.base import Proposal
 from ..proposal.simple import DynamicsProposal
-from ..random import RandomMixIn, resolve_random_state
+from ..random import RandomMixIn
 from ..sampler.particle import ParticleSampler
 from ..types.numeric import Probability
 from ..types.orderedset import OrderedSet
@@ -149,7 +149,8 @@ class MultiModelPredictor(RandomMixIn, Predictor):
         return np.cumsum(self.transition_matrix, axis=1)
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, random_state=None, **kwargs):
+    def predict(self, prior, timestamp=None, random_state=None, default_random_state=None,
+                **kwargs):
         """Particle Filter prediction step
 
         Parameters
@@ -160,9 +161,13 @@ class MultiModelPredictor(RandomMixIn, Predictor):
             A timestamp signifying when the prediction is performed
             (the default is `None`)
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used for model switching, and passed to the transition models. Default
-            `None`, where the predictor's own random state is used for model switching (see
+            Random state used for model switching, and passed to the transition models,
+            overriding their seeds. Default `None`, where the predictor's own random state is used
+            for model switching, and by unseeded transition models (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the predictor is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -177,9 +182,8 @@ class MultiModelPredictor(RandomMixIn, Predictor):
             dynamic_model=copy.copy(prior.dynamic_model),
             timestamp=timestamp)
 
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         for model_index, transition_model in enumerate(self.transition_models):
             # Change the value of the dynamic value randomly according to the defined
@@ -227,7 +231,8 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
     """
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, random_state=None, **kwargs):
+    def predict(self, prior, timestamp=None, random_state=None, default_random_state=None,
+                **kwargs):
         """Particle Filter prediction step
 
         Parameters
@@ -238,9 +243,13 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
             A timestamp signifying when the prediction is performed
             (the default is `None`)
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used for model switching, and passed to the transition models. Default
-            `None`, where the predictor's own random state is used for model switching (see
+            Random state used for model switching, and passed to the transition models,
+            overriding their seeds. Default `None`, where the predictor's own random state is used
+            for model switching, and by unseeded transition models (see
             :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the predictor is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -254,9 +263,8 @@ class RaoBlackwellisedMultiModelPredictor(MultiModelPredictor):
             parent=prior,
             timestamp=timestamp)
 
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         # Change the value of the dynamic value randomly according to the
         # matrix
@@ -502,7 +510,7 @@ class SMCPHDBirthSchemeEnum(Enum):
     MIXTURE = 'mixture'      #: Mixture birth scheme
 
 
-class SMCPHDPredictor(Predictor):
+class SMCPHDPredictor(RandomMixIn, Predictor):
     """Sequential Monte Carlo Probability Hypothesis Density (SMC-PHD) Predictor class
 
     An implementation of a particle predictor that propagates only the first-order moment (i.e. the
@@ -563,7 +571,8 @@ class SMCPHDPredictor(Predictor):
         self.birth_scheme = SMCPHDBirthSchemeEnum(self.birth_scheme)
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, random_state=None, **kwargs):
+    def predict(self, prior, timestamp=None, random_state=None, default_random_state=None,
+                **kwargs):
         """ SMC-PHD prediction step
 
         Parameters
@@ -572,15 +581,22 @@ class SMCPHDPredictor(Predictor):
             The prior state
         timestamp: :class:`datetime.datetime`
             The time at which to predict the next state
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for births, and passed to the transition model and
+            :attr:`birth_sampler`, overriding their seeds. Default `None`, where the predictor's
+            own random state is used for births, and by an unseeded transition model and birth
+            sampler (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the predictor is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : :class:`~.ParticleStatePrediction`
             The predicted state
         """
-        if random_state is not None:
-            # Single random state, shared with sub-components
-            random_state = resolve_random_state(random_state)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
         num_samples = len(prior)
         log_prior_weights = prior.log_weight
         time_interval = timestamp - prior.timestamp
@@ -589,7 +605,6 @@ class SMCPHDPredictor(Predictor):
         pred_particles_sv = self.transition_model.function(prior,
                                                            time_interval=time_interval,
                                                            noise=True,
-                                                           random_state=random_state,
                                                            **kwargs)
 
         # Calculate probability of survival
@@ -605,7 +620,6 @@ class SMCPHDPredictor(Predictor):
             birth_particles = self.birth_sampler.sample(
                 params={self.birth_func_num_samples_field: num_birth},
                 timestamp=timestamp,
-                random_state=random_state,
                 **kwargs)
             # Ensure birth weights are uniform and scaled by birth rate
             birth_particles.log_weight = np.full((num_birth,), np.log(self.birth_rate / num_birth))
@@ -618,7 +632,6 @@ class SMCPHDPredictor(Predictor):
                 np.concatenate((pred_particles_sv, birth_particles.state_vector), axis=1))
             log_pred_weights = np.concatenate((log_pred_weights, birth_particles.log_weight))
         else:
-            rng = resolve_random_state(random_state)
             # Flip a coin for each particle to decide if it gets replaced by a birth particle
             birth_inds = np.flatnonzero(
                 rng.binomial(1, float(self.birth_probability), num_samples)
@@ -630,7 +643,6 @@ class SMCPHDPredictor(Predictor):
                 birth_particles = self.birth_sampler.sample(
                     params={self.birth_func_num_samples_field: num_birth},
                     timestamp=timestamp,
-                    random_state=random_state,
                     **kwargs)
                 # Replace particles in the state vector matrix
                 pred_particles_sv[:, birth_inds] = birth_particles.state_vector

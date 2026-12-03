@@ -83,7 +83,7 @@ class KalmanProposal(RandomMixIn, Proposal):
         doc="Updater used for update the values")
 
     def rvs(self, prior: State, measurement: Detection = None, time_interval=None,
-            random_state=None, **kwargs):
+            random_state=None, default_random_state=None, **kwargs):
         """Generate samples from the proposal.
 
         Use the Kalman filter predictor and updater to create a new distribution
@@ -98,9 +98,12 @@ class KalmanProposal(RandomMixIn, Proposal):
         time_interval: :class:`datetime.time_delta`
             time interval of the prediction is needed to propagate the states
         random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used to draw samples, and passed to the predictor and updater. Default
-            `None`, where the proposal's own random state is used to draw samples (see
-            :mod:`stonesoup.random`).
+            Random state used to draw samples, and passed to the predictor and updater,
+            overriding their seeds. Default `None`, where the proposal's own random state is used
+            (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the proposal is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -129,9 +132,8 @@ class KalmanProposal(RandomMixIn, Proposal):
         # Null covariance for the particles
         null_covar = np.zeros_like(prior.covar)
 
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         predictions = [
             self.predictor.predict(

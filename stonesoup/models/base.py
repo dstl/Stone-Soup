@@ -224,8 +224,8 @@ class GaussianModel(RandomMixIn, Model):
 
     Base/Abstract class for all Gaussian models"""
 
-    def rvs(self, num_samples: int = 1, random_state=None, **kwargs) ->\
-            Union[StateVector, StateVectors]:
+    def rvs(self, num_samples: int = 1, random_state=None, default_random_state=None,
+            **kwargs) -> Union[StateVector, StateVectors]:
         r"""Model noise/sample generation function
 
         Generates noise samples from the model.
@@ -242,6 +242,11 @@ class GaussianModel(RandomMixIn, Model):
         ----------
         num_samples: scalar, optional
             The number of samples to be generated (the default is 1)
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state, taking precedence over the model's own (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used if the model is unseeded, typically that of the component using the
+            model (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -258,7 +263,7 @@ class GaussianModel(RandomMixIn, Model):
 
         noise = multivariate_normal.rvs(
             np.zeros(self.ndim), covar, num_samples,
-            random_state=self._get_random_state(random_state))
+            random_state=self._get_random_state(random_state, default_random_state))
 
         noise = np.atleast_2d(noise)
 

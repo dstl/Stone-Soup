@@ -13,6 +13,7 @@ from ...platform import FixedPlatform
 from ...types.groundtruth import GroundTruthPath, GroundTruthState
 from ..base import PlatformMountable
 from ..sensor import Sensor, SensorSuite, SimpleSensor
+from ...base import Property
 from ...types.array import StateVector, CovarianceMatrix
 from ...types.state import State
 from ...tests.seeding import check_seeding
@@ -269,3 +270,53 @@ def test_simple_sensor_seeding():
             position=StateVector([0, 0]), seed=seed),
         lambda sensor, random_state: next(iter(
             sensor.measure({truth}, random_state=random_state))).state_vector)
+
+
+def test_simple_sensor_clutter_inherits_random_state():
+    from ...models.clutter.clutter import ClutterModel
+    truth = GroundTruthState([[10.], [1.], [5.], [1.]], timestamp=datetime.datetime(2026, 1, 1))
+
+    def call(sensor, random_state):
+        return sorted(detection.state_vector.ravel().tolist()
+                      for detection in sensor.measure({truth}, random_state=random_state))
+
+    # Clutter model unseeded, so must use the sensor's random state
+    check_seeding(
+        lambda seed: RadarBearingRange(
+            ndim_state=4, position_mapping=(0, 2), noise_covar=np.diag([0.01, 1]),
+            position=StateVector([0, 0]),
+            clutter_model=ClutterModel(
+                clutter_rate=5, dist_params=((-50, 50), (-50, 50)), ndim_state=4, mapping=(0, 2)),
+            seed=seed),
+        call)
+
+
+def test_simple_sensor_seeded_model_precedence():
+    from ...tests.seeding import assert_global_random_state_unchanged
+
+    class DummySimpleSensor(SimpleSensor):
+        model: LinearGaussian = Property()
+
+        @property
+        def measurement_model(self):
+            return self.model
+
+        def is_detectable(self, state: GroundTruthState, measurement_model=None) -> bool:
+            return True
+
+    truths = {GroundTruthState([[0]])}
+
+    def measure(model_seed, sensor_seed, **kwargs):
+        sensor = DummySimpleSensor(
+            LinearGaussian(1, [0], np.diag([1]), seed=model_seed), seed=sensor_seed)
+        return next(iter(sensor.measure(truths, **kwargs))).state_vector
+
+    with assert_global_random_state_unchanged():
+        # Seeded model's random state used, regardless of sensor's
+        assert np.array_equal(measure(1, 2), measure(1, 3))
+        assert np.array_equal(measure(1, None), measure(1, 3))
+        # Unseeded model uses sensor's
+        assert not np.array_equal(measure(None, 2), measure(None, 3))
+        assert np.array_equal(measure(None, 2), measure(2, None))
+        # Argument overrides both
+        assert np.array_equal(measure(1, 2, random_state=4), measure(None, None, random_state=4))

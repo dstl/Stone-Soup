@@ -385,3 +385,40 @@ def test_gromov_flow_seeding():
             LinearGaussian(ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]])), seed=seed),
         lambda updater, random_state: updater.update(
             SingleHypothesis(prediction, measurement), random_state=random_state).state_vector)
+
+
+def test_particle_updater_radar_model_inherits_random_state():
+    # Radar's measurement model (created by the radar) can't be seeded, so its noise in
+    # predicted measurements must use the updater's random state
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    radar = RadarBearingRange(
+        ndim_state=4, position_mapping=(0, 2), noise_covar=np.diag([0.01, 1]),
+        position=StateVector([0, 0]))
+    nparts = 20
+    prediction = ParticleStatePrediction(
+        StateVectors(np.vstack([np.linspace(5, 15, nparts), np.ones(nparts),
+                                np.linspace(5, 15, nparts), np.ones(nparts)])),
+        weight=np.full(nparts, 1 / nparts), timestamp=timestamp)
+    check_seeding(
+        lambda seed: ParticleUpdater(seed=seed, measurement_model=None),
+        lambda updater, random_state: updater.predict_measurement(
+            prediction, radar.measurement_model, random_state=random_state).state_vector)
+
+
+def test_particle_updater_resampler_inherits_random_state():
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    measurement_model = LinearGaussian(2, [0], np.array([[1.]]))
+    nparts = 20
+    prediction = ParticleStatePrediction(
+        StateVectors(np.vstack([np.linspace(0, 10, nparts), np.ones(nparts)])),
+        weight=np.full(nparts, 1 / nparts), timestamp=timestamp)
+    hypothesis = SingleHypothesis(
+        prediction, Detection([[5.]], timestamp=timestamp, measurement_model=measurement_model))
+    # Resampler unseeded, so must use the updater's random state
+    check_seeding(
+        lambda seed: ParticleUpdater(
+            measurement_model, resampler=SystematicResampler(), seed=seed),
+        lambda updater, random_state: updater.update(
+            hypothesis, random_state=random_state).state_vector)
