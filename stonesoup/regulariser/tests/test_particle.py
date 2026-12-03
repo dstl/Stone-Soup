@@ -15,6 +15,7 @@ from ...types.particle import Particle, MultiModelParticle
 from ...types.prediction import ParticleStatePrediction, ParticleMeasurementPrediction
 from ...types.state import ParticleState, MultiModelParticleState
 from ...types.update import Update, ParticleStateUpdate
+from ...tests.seeding import check_seeding
 from ...updater.particle import MultiModelParticleUpdater
 from ...updater.tests.test_multi_model_particle import (  # noqa: F401
     dynamic_model_list, position_mappings, transition_matrix, resampler)
@@ -165,7 +166,7 @@ def test_regulariser_move_covariance():
     assert np.allclose(np.cov(moves) / hopt**2, state_update.covar, rtol=0.05, atol=0.1)
 
 
-def test_regulariser_seed():
+def test_regulariser_seeding():
     timestamp = datetime.datetime.now()
     nparticles = 100
     rng = np.random.default_rng(1)
@@ -181,15 +182,10 @@ def test_regulariser_seed():
         state=prediction,
         hypothesis=SingleHypothesis(prediction=prediction, measurement=measurement))
 
-    def regularise(seed, random_state=None):
-        return MCMCRegulariser(seed=seed).regularise(
-            particles, state_update, random_state=random_state).state_vector
-
-    # Same seed gives same result; different seed differs
-    assert np.array_equal(regularise(1), regularise(1))
-    assert not np.array_equal(regularise(1), regularise(2))
-    # random_state argument takes precedence over seed
-    assert np.array_equal(regularise(2, np.random.RandomState(1)), regularise(1))
+    check_seeding(
+        lambda seed: MCMCRegulariser(seed=seed),
+        lambda regulariser, random_state: regulariser.regularise(
+            particles, state_update, random_state=random_state).state_vector)
 
 
 def test_no_measurement():

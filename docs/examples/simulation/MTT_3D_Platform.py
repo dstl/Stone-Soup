@@ -17,7 +17,6 @@ data can be difficult or costly to acquire.
 from datetime import datetime
 from datetime import timedelta
 import numpy as np
-import random
 
 
 # Stone Soup imports:
@@ -39,7 +38,6 @@ from stonesoup.tracker.simple import MultiTargetMixtureTracker
 # tracking scenarios with the same parameters.
 start_time = datetime.now()
 np.random.seed(783)
-random.seed(783)
 
 # %%
 # Create the Stationary Platform

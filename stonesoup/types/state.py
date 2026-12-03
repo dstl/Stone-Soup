@@ -10,6 +10,7 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 from ..base import Property, clearable_cached_property
+from ..random import resolve_random_state
 from .array import StateVector, CovarianceMatrix, PrecisionMatrix, StateVectors
 from .base import Type
 from .particle import Particle, MultiModelParticle, RaoBlackwellisedParticle
@@ -764,8 +765,8 @@ class ParticleState(State):
         return state
 
     @classmethod
-    def from_gaussian_state(cls, gaussian_state: GaussianState, num_vectors: int, **kwargs
-                            ) -> 'ParticleState':
+    def from_gaussian_state(cls, gaussian_state: GaussianState, num_vectors: int,
+                            random_state=None, **kwargs) -> 'ParticleState':
         """
         Returns an ParticleState instance, from a given
         GaussianState object.
@@ -776,6 +777,10 @@ class ParticleState(State):
             The GaussianState used to create the new ParticleState.
         num_vectors : int
             The number of desired column vectors present in the particle.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where NumPy's global random state is used (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         :class:`~.ParticleState`
@@ -785,12 +790,13 @@ class ParticleState(State):
         covar = gaussian_state.covar
         timestamp = gaussian_state.timestamp
 
-        return cls(state_vector=cls.generate_particles(mean, covar, num_vectors),
+        return cls(state_vector=cls.generate_particles(mean, covar, num_vectors, random_state),
                    timestamp=timestamp,
                    **kwargs)
 
     @staticmethod
-    def generate_particles(mean: np.ndarray, covar: np.ndarray, num_vectors: int) -> StateVectors:
+    def generate_particles(mean: np.ndarray, covar: np.ndarray, num_vectors: int,
+                           random_state=None) -> StateVectors:
         """
         Returns a StateVectors wrapped particle cloud of state vectors, from a given
         mean and covariance matrix.
@@ -806,6 +812,10 @@ class ParticleState(State):
         num_vectors : int
             The number of desired column vectors present in the particles,
             or the number of "samples".
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where NumPy's global random state is used (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         :class:`~.StateVectors`
@@ -815,7 +825,8 @@ class ParticleState(State):
             mean = StateVector(mean)
         ndim = mean.shape[0]
         vectors = np.atleast_2d(
-            multivariate_normal.rvs(np.zeros(ndim), covar, num_vectors))
+            multivariate_normal.rvs(np.zeros(ndim), covar, num_vectors,
+                                    random_state=resolve_random_state(random_state)))
         if ndim > 1:
             vectors = vectors.T
 
@@ -1116,8 +1127,8 @@ class EnsembleState(State):
         default=None, doc="Timestamp of the state. Default None.")
 
     @classmethod
-    def from_gaussian_state(cls, gaussian_state: GaussianState, num_vectors: int, **kwargs
-                            ) -> 'EnsembleState':
+    def from_gaussian_state(cls, gaussian_state: GaussianState, num_vectors: int,
+                            random_state=None, **kwargs) -> 'EnsembleState':
         """
         Returns an EnsembleState instance, from a given
         GaussianState object.
@@ -1128,6 +1139,10 @@ class EnsembleState(State):
             The GaussianState used to create the new EnsembleState.
         num_vectors : int
             The number of desired column vectors present in the ensemble.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where NumPy's global random state is used (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         :class:`~.EnsembleState`
@@ -1137,12 +1152,13 @@ class EnsembleState(State):
         covar = gaussian_state.covar
         timestamp = gaussian_state.timestamp
 
-        return cls(state_vector=cls.generate_ensemble(mean, covar, num_vectors),
+        return cls(state_vector=cls.generate_ensemble(mean, covar, num_vectors, random_state),
                    timestamp=timestamp,
                    **kwargs)
 
     @staticmethod
-    def generate_ensemble(mean: np.ndarray, covar: np.ndarray, num_vectors: int) -> StateVectors:
+    def generate_ensemble(mean: np.ndarray, covar: np.ndarray, num_vectors: int,
+                          random_state=None) -> StateVectors:
         """
         Returns a StateVectors wrapped ensemble of state vectors, from a given
         mean and covariance matrix.
@@ -1158,6 +1174,10 @@ class EnsembleState(State):
         num_vectors : int
             The number of desired column vectors present in the ensemble,
             or the number of "samples".
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where NumPy's global random state is used (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         :class:`~.StateVectors`
@@ -1167,7 +1187,8 @@ class EnsembleState(State):
             mean = StateVector(mean)
         ndim = mean.shape[0]
         vectors = np.atleast_2d(
-            multivariate_normal.rvs(np.zeros(ndim), covar, num_vectors))
+            multivariate_normal.rvs(np.zeros(ndim), covar, num_vectors,
+                                    random_state=resolve_random_state(random_state)))
         if ndim > 1:
             vectors = vectors.T
 

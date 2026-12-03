@@ -77,3 +77,41 @@ def test_optuna_manager(params):
     assert dwell_centres[timesteps[15]] - np.radians(45) < 1e-3
     assert dwell_centres[timesteps[25]] - np.radians(-45) < 1e-3
     assert dwell_centres[timesteps[35]] - np.radians(-135) < 1e-3
+
+
+def test_optuna_manager_seeding():
+    from datetime import datetime, timedelta
+    from ...tests.seeding import check_seeding
+    from ...types.array import StateVector
+    time_start = datetime(2026, 1, 1)
+
+    def factory(seed):
+        sensor = RadarRotatingBearingRange(
+            position_mapping=(0, 2), noise_covar=np.diag([np.radians(0.5) ** 2, 0.75 ** 2]),
+            position=np.array([[0], [0]]), ndim_state=4, rpm=60, fov_angle=np.radians(30),
+            dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+        sensor.timestamp = time_start
+        # Constant reward, so chosen action depends on sampled trials
+        return OptunaSensorManager({sensor}, reward_function=lambda *args: 0.,
+                                   n_trials=5, timeout=None, seed=seed)
+
+    def call(sensor_manager, random_state):
+        from ...random import make_random_state
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        targets = []
+        for step in range(1, 4):
+            timestamp = time_start + timedelta(seconds=step)
+            for config in sensor_manager.choose_actions(set(), timestamp,
+                                                        random_state=random_state):
+                for sensor, actions in config.items():
+                    sensor.add_actions(actions)
+                    sensor.act(timestamp)
+                    targets.append(float(actions[0].target_value))
+        return targets
+
+    check_seeding(factory, call)
+
+
+def test_optuna_manager_requires_limit():
+    with pytest.raises(ValueError, match="timeout"):
+        OptunaSensorManager(set(), timeout=None, n_trials=None)

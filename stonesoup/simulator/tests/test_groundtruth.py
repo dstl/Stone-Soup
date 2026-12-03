@@ -7,6 +7,7 @@ from ...types.state import GaussianState, State
 from ..simple import (
     SingleTargetGroundTruthSimulator, MultiTargetGroundTruthSimulator,
     SwitchOneTargetGroundTruthSimulator, SwitchMultiTargetGroundTruthSimulator)
+from ...tests.seeding import check_seeding
 
 
 @pytest.fixture(params=[datetime.timedelta(seconds=1),
@@ -194,3 +195,42 @@ def test_multitarget_ground_truth_simulator_witch(transition_model1,
         state_vectors2 = tuple(tuple(gt.state_vector) for gt in truth2)
         for sv in state_vectors1:
             assert sv in state_vectors2
+
+
+def _paths_vectors(paths_iter):
+    return [sorted(np.ravel(path[-1].state_vector).tolist() for path in paths)
+            for _, paths in paths_iter]
+
+
+def test_multi_target_ground_truth_simulator_seeding(transition_model1):
+    initial_state = GaussianState(
+        np.array([[1]]), np.array([[1]]), timestamp=datetime.datetime(2026, 1, 1))
+    check_seeding(
+        lambda seed: MultiTargetGroundTruthSimulator(
+            transition_model1, initial_state, number_steps=20, birth_rate=0.5, seed=seed),
+        lambda simulator, random_state: _paths_vectors(
+            simulator.groundtruth_paths_gen(random_state)))
+
+
+def test_switch_one_target_ground_truth_simulator_seeding(transition_model1, transition_model2):
+    initial_state = State(np.array([[1]]), timestamp=datetime.datetime(2026, 1, 1))
+    check_seeding(
+        lambda seed: SwitchOneTargetGroundTruthSimulator(
+            transition_models=[transition_model1, transition_model2],
+            model_probs=[[0.5, 0.5], [0.5, 0.5]], initial_state=initial_state,
+            number_steps=20, seed=seed),
+        lambda simulator, _: _paths_vectors(simulator),
+        random_state_arg=False)
+
+
+def test_switch_multi_target_ground_truth_simulator_seeding(
+        transition_model1, transition_model2):
+    initial_state = GaussianState(
+        np.array([[1]]), np.array([[1]]), timestamp=datetime.datetime(2026, 1, 1))
+    check_seeding(
+        lambda seed: SwitchMultiTargetGroundTruthSimulator(
+            transition_models=[transition_model1, transition_model2],
+            model_probs=[[0.5, 0.5], [0.5, 0.5]], initial_state=initial_state,
+            number_steps=20, birth_rate=0.5, seed=seed),
+        lambda simulator, _: _paths_vectors(simulator),
+        random_state_arg=False)

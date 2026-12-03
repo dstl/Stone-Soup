@@ -7,6 +7,7 @@ from stonesoup.base import Property
 from stonesoup.models.control import ControlModel
 from stonesoup.models.transition import TransitionModel
 from stonesoup.proposal.base import Proposal
+from stonesoup.random import RandomMixIn
 from stonesoup.types.array import StateVector, StateVectors
 from stonesoup.types.detection import Detection
 from stonesoup.types.state import State, GaussianState, SqrtGaussianState
@@ -72,7 +73,7 @@ class DynamicsProposal(Proposal):
                                      prior=prior)
 
 
-class KalmanProposal(Proposal):
+class KalmanProposal(RandomMixIn, Proposal):
     """This proposal uses the Kalman filter prediction and update steps to
     generate new set of particles and weights
     """
@@ -82,7 +83,7 @@ class KalmanProposal(Proposal):
         doc="Updater used for update the values")
 
     def rvs(self, prior: State, measurement: Detection = None, time_interval=None,
-            **kwargs):
+            random_state=None, **kwargs):
         """Generate samples from the proposal.
 
         Use the Kalman filter predictor and updater to create a new distribution
@@ -96,6 +97,10 @@ class KalmanProposal(Proposal):
             (the default is `None`)
         time_interval: :class:`datetime.time_delta`
             time interval of the prediction is needed to propagate the states
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to draw samples, and passed to the predictor and updater. Default
+            `None`, where the proposal's own random state is used to draw samples (see
+            :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -124,6 +129,10 @@ class KalmanProposal(Proposal):
         # Null covariance for the particles
         null_covar = np.zeros_like(prior.covar)
 
+        rng = self._get_random_state(random_state)
+        if random_state is not None:
+            kwargs['random_state'] = rng
+
         predictions = [
             self.predictor.predict(
                 prior_cls(particle_sv, null_covar, prior.timestamp),
@@ -139,7 +148,7 @@ class KalmanProposal(Proposal):
 
         # Draw the samples
         samples = np.array([state.state_vector.reshape(-1) +
-                            mvn.rvs(cov=state.covar).T
+                            mvn.rvs(cov=state.covar, random_state=rng).T
                             for state in updates])
 
         # Compute the log of q(x_k|x_{k-1}, y_k)

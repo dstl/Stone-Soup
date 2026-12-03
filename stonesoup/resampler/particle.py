@@ -1,12 +1,14 @@
-import numpy as np
 from enum import Enum
+
+import numpy as np
 
 from .base import Resampler
 from ..base import Property
+from ..random import RandomMixIn
 from ..types.state import ParticleState
 
 
-class SystematicResampler(Resampler):
+class SystematicResampler(RandomMixIn, Resampler):
     """
     Traditional style resampler for particle filter. Calculates first random point in
     (0, 1/nparts], then calculates `nparts` points that are equidistantly distributed across the
@@ -14,7 +16,7 @@ class SystematicResampler(Resampler):
 
     """
 
-    def resample(self, particles, nparts=None):
+    def resample(self, particles, nparts=None, random_state=None, **kwargs):
         """
         Resample the particles
 
@@ -24,6 +26,9 @@ class SystematicResampler(Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the resampler's own random state is used
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -44,7 +49,7 @@ class SystematicResampler(Resampler):
         cdf += max_log_value
 
         # Pick random starting point
-        u_i = np.random.uniform(0, 1 / nparts)
+        u_i = self._get_random_state(random_state).uniform(0, 1 / nparts)
 
         # Cycle through the cumulative distribution and copy the particle
         # that pushed the score over the current value
@@ -78,7 +83,7 @@ class ESSResampler(Resampler):
                                     doc='Resampler to wrap, which is called \
                                         when ESS below threshold')
 
-    def resample(self, particles, nparts=None):
+    def resample(self, particles, nparts=None, **kwargs):
         """
         Parameters
         ----------
@@ -86,6 +91,8 @@ class ESSResampler(Resampler):
             The particles to be resampled according to their weight
         nparts : int
             The number of particles to be returned from resampling
+        **kwargs : various, optional
+            Passed to :attr:`resampler`, e.g. ``random_state`` (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -100,12 +107,12 @@ class ESSResampler(Resampler):
             self.threshold = len(particles) / 2
         # If ESS too small, resample
         if 1 / np.sum(np.exp(2*particles.log_weight)) < self.threshold:
-            return self.resampler.resample(particles, nparts)
+            return self.resampler.resample(particles, nparts, **kwargs)
         else:
             return particles
 
 
-class MultinomialResampler(Resampler):
+class MultinomialResampler(RandomMixIn, Resampler):
     """
     Traditional style resampler for particle filter. Calculates a random point in (0, 1]
     individually for each particle, and picks the corresponding particle from the CDF calculated
@@ -113,7 +120,7 @@ class MultinomialResampler(Resampler):
     and existing particles respectively.
     """
 
-    def resample(self, particles, nparts=None):
+    def resample(self, particles, nparts=None, random_state=None, **kwargs):
         """Resample the particles
 
         Parameters
@@ -122,6 +129,9 @@ class MultinomialResampler(Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the resampler's own random state is used
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -142,7 +152,7 @@ class MultinomialResampler(Resampler):
         cdf += max_log_value
 
         # Pick random points for each of the particles
-        u_j = np.random.rand(nparts)
+        u_j = self._get_random_state(random_state).random(nparts)
 
         # Pick particles that represent the chosen point from the CDF
         index = weight_order[np.searchsorted(cdf, np.log(u_j))]
@@ -152,7 +162,7 @@ class MultinomialResampler(Resampler):
         return new_particles
 
 
-class StratifiedResampler(Resampler):
+class StratifiedResampler(RandomMixIn, Resampler):
     """
     Traditional style resampler for particle filter. Splits the CDF into N evenly sized
     subpopulations ('strata'), then independently picks one value from each stratum. Complexity of
@@ -160,7 +170,7 @@ class StratifiedResampler(Resampler):
 
     """
 
-    def resample(self, particles, nparts=None):
+    def resample(self, particles, nparts=None, random_state=None, **kwargs):
         """Resample the particles
 
         Parameters
@@ -169,6 +179,9 @@ class StratifiedResampler(Resampler):
             The particles or particle state to be resampled according to their weights
         nparts : int
             The number of particles to be returned from resampling
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the resampler's own random state is used
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -192,7 +205,7 @@ class StratifiedResampler(Resampler):
         s_l = np.arange(nparts) * (1 / nparts)
 
         # Independently pick a point in each stratum
-        u_j = np.random.uniform(s_l, s_l + (1 / nparts))
+        u_j = self._get_random_state(random_state).uniform(s_l, s_l + (1 / nparts))
 
         # Pick particles that represent the chosen point from the CDF
         index = weight_order[np.searchsorted(cdf, np.log(u_j))]
@@ -208,7 +221,7 @@ class ResidualMethod(Enum):
     STRATIFIED = 'stratified'
 
 
-class ResidualResampler(Resampler):
+class ResidualResampler(RandomMixIn, Resampler):
     """
     Wrapper around a traditional resampler.
     Any particle, p with weight W >= 1/N, will be resampled floor(W_p)
@@ -224,7 +237,7 @@ class ResidualResampler(Resampler):
                                                doc="Method used to resample particles from the "
                                                    "residuals.")
 
-    def resample(self, particles, nparts=None):
+    def resample(self, particles, nparts=None, random_state=None, **kwargs):
         """Resample the particles.
         For ResidualResampler, `nparts` must equal len(`particles`)
 
@@ -236,6 +249,9 @@ class ResidualResampler(Resampler):
         nparts : int
             The number of particles to be returned from resampling - must equal number of particles
             from previous step
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the resampler's own random state is used
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -281,6 +297,7 @@ class ResidualResampler(Resampler):
             # Normalise residual weights
             normalised_r_weights = r_weights * 1/sum(r_weights)
 
+            rng = self._get_random_state(random_state)
             r_log_weights = np.log(normalised_r_weights)
             weight_order = np.argsort(r_log_weights, kind='stable')
             max_log_value = r_log_weights[weight_order[-1]]
@@ -290,11 +307,11 @@ class ResidualResampler(Resampler):
 
             if self.residual_method == ResidualMethod.MULTINOMIAL:
                 # Pick random points for each of the particles
-                u_j = np.random.rand(n_stage_2_parts)
+                u_j = rng.random(n_stage_2_parts)
 
             elif self.residual_method == ResidualMethod.SYSTEMATIC:
                 # Pick random starting point
-                u_i = np.random.uniform(0, 1 / n_stage_2_parts)
+                u_i = rng.uniform(0, 1 / n_stage_2_parts)
 
                 # Cycle through the cumulative distribution and copy the particle
                 # that pushed the score over the current value
@@ -305,7 +322,7 @@ class ResidualResampler(Resampler):
                 s_l = np.arange(n_stage_2_parts) * (1 / n_stage_2_parts)
 
                 # Independently pick a point in each stratum
-                u_j = np.random.uniform(s_l, s_l + (1 / n_stage_2_parts))
+                u_j = rng.uniform(s_l, s_l + (1 / n_stage_2_parts))
             else:
                 raise ValueError("Invalid string variable given for stage 2 residual_method")
 

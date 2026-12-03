@@ -115,11 +115,9 @@ from datetime import datetime, timedelta
 import numpy as np
 import plotly.graph_objects as go
 import time
-import random
 
-# use fixed seed for random number generators
+# use fixed seed for random number generator
 np.random.seed(123)
-random.seed(123)
 
 # number of timesteps
 simulation_length = 16

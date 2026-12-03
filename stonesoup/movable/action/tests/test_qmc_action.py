@@ -79,3 +79,27 @@ def test_circle_sample_uses_pseudorandom_sampling_by_default():
     generator = platform.actions(start_time + timedelta(seconds=1)).pop()
 
     assert not generator.use_qmc
+
+
+def test_circle_sample_seeding():
+    from ....tests.seeding import check_seeding
+    start_time = datetime(2026, 1, 1)
+
+    def factory(seed):
+        return CircleSampleActionableMovable(
+            states=[State(StateVector([0., 0.]), timestamp=start_time)],
+            position_mapping=(0, 1), n_samples=4, maximum_travel=2.,
+            action_space=np.array([[-1., 1.], [-1., 1.]]), seed=seed)
+
+    def call(movable, _):
+        targets = []
+        for step in range(1, 4):
+            generator = movable.actions(start_time + timedelta(seconds=step)).pop()
+            targets.append([np.ravel(action.target_value) for action in generator])
+        return targets
+
+    check_seeding(factory, call, random_state_arg=False)
+
+    # Random state continues across time steps (rather than restarting with each generator)
+    targets = call(factory(1), None)
+    assert not np.allclose(targets[0], targets[1])

@@ -15,6 +15,7 @@ from ..base import PlatformMountable
 from ..sensor import Sensor, SensorSuite, SimpleSensor
 from ...types.array import StateVector, CovarianceMatrix
 from ...types.state import State
+from ...tests.seeding import check_seeding
 
 import numpy as np
 
@@ -258,3 +259,13 @@ def test_informative():
         else:
             assert np.allclose(metadata_position, position2.state_vector[(0, 2, 3), :])
             assert np.allclose(metadata_orientation, orientation2)
+
+
+def test_simple_sensor_seeding():
+    truth = GroundTruthState([[10.], [1.], [5.], [1.]], timestamp=datetime.datetime(2026, 1, 1))
+    check_seeding(
+        lambda seed: RadarBearingRange(
+            ndim_state=4, position_mapping=(0, 2), noise_covar=np.diag([0.01, 1]),
+            position=StateVector([0, 0]), seed=seed),
+        lambda sensor, random_state: next(iter(
+            sensor.measure({truth}, random_state=random_state))).state_vector)

@@ -3,14 +3,18 @@ from collections.abc import Sequence
 import numpy as np
 
 from ..base import Property
+from ..random import RandomMixIn
 from ..types.state import State
 from . import FixedMovable
 from .action.move_position_action import CircleSamplePositionActionGenerator
 
 
-class _SampleActionableMovable(FixedMovable):
+class _SampleActionableMovable(RandomMixIn, FixedMovable):
     """Base class for movables which sample actions. To be
-    used with :class:`~.SamplePositionActionGenerator` types."""
+    used with :class:`~.SamplePositionActionGenerator` types.
+
+    If seeded, the random state is shared with the action generators created, so sampling
+    continues across time steps."""
 
     generator = None
     _generator_kwargs = {'action_space', 'action_mapping', 'n_samples'}
@@ -55,13 +59,17 @@ class _SampleActionableMovable(FixedMovable):
         : set of :class:`~.SamplePositionActionGenerator`
             Set of grid action generators, that describe the bounds of each action space.
         """
+        generator_kwargs = {name: getattr(self, name) for name in type(self)._generator_kwargs}
+        if self.random_state is not None:
+            # Shared, so random state continues across generators
+            generator_kwargs['seed'] = self.random_state
         generators = set()
         generators.add(self.generator(
             owner=self,
             attribute="position",
             start_time=start_timestamp,
             end_time=timestamp,
-            **{name: getattr(self, name) for name in type(self)._generator_kwargs}))
+            **generator_kwargs))
 
         return generators
 
@@ -87,7 +95,10 @@ class CircleSampleActionableMovable(_SampleActionableMovable):
     """This movable implements sampling based movement according to a circle
     around the current position, defined by the maximum travel defined by
     the user. Samples are uniformly generated within the circle. To be used
-    with :class:`~.CircleSamplePositionActionGenerator` """
+    with :class:`~.CircleSamplePositionActionGenerator`.
+
+    If seeded, the random state is shared with the action generators created, so sampling
+    continues across time steps."""
 
     generator = CircleSamplePositionActionGenerator
     _generator_kwargs = _SampleActionableMovable._generator_kwargs | {'maximum_travel', 'use_qmc'}

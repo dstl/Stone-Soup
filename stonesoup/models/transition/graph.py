@@ -1,5 +1,5 @@
 from collections import defaultdict
-from typing import Optional, Union
+from typing import Union
 
 import numpy as np
 from scipy.stats import multivariate_normal
@@ -10,13 +10,14 @@ from stonesoup.functions.graph import normalise_re
 from stonesoup.models.base import TimeVariantModel
 from stonesoup.models.transition import TransitionModel
 from stonesoup.models.transition.linear import LinearGaussianTransitionModel
+from stonesoup.random import RandomMixIn, make_random_state
 from stonesoup.types.array import StateVector, StateVectors
 from stonesoup.types.graph import RoadNetwork
 from stonesoup.types.numeric import Probability
 from stonesoup.types.state import State
 
 
-class OptimalPathToDestinationTransitionModel(TransitionModel, TimeVariantModel):
+class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, TimeVariantModel):
     r""" Shortest path to destination transition model.
 
     A transition model that models a target travelling along the shortest path to a destination,
@@ -64,24 +65,17 @@ class OptimalPathToDestinationTransitionModel(TransitionModel, TimeVariantModel)
             "destinations can greatly speed up the destination sampling process, since the "
             "shortest path algorithm does not need to search the entire graph. If None, then all "
             "nodes in the graph are considered possible destinations.")
-    seed: Optional[int] = Property(
-        default=None,
-        doc="Seed for random number generation.")
 
     @property
     def ndim_state(self):
         return self.transition_model.ndim + 3
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        if self.seed is not None:
-            self.random_state = np.random.RandomState(self.seed)
-        else:
-            self.random_state = np.random.mtrand._rand
-
     def function(self, state, noise=False, **kwargs):
 
         num_particles = state.state_vector.shape[1]
+        if kwargs.get('random_state') is not None:
+            # Single random state, for noise and destination sampling
+            kwargs['random_state'] = make_random_state(kwargs['random_state'])
 
         if isinstance(noise, bool) or noise is None:
             if noise:
@@ -108,16 +102,16 @@ class OptimalPathToDestinationTransitionModel(TransitionModel, TimeVariantModel)
                 v_dest[edge] |= {dest for (_, dest), _ in filtered_paths}
 
             # Perform destination sampling
+            rng = self._get_random_state(kwargs.get('random_state'))
             resample_inds = np.flatnonzero(
-                self.random_state.binomial(1, float(self.destination_resample_probability),
-                                           num_particles)
+                rng.binomial(1, float(self.destination_resample_probability), num_particles)
             )
             for i in resample_inds:
                 dests = v_dest[edges[i]]
                 # If no valid destinations exist for the current edge, keep the current
                 # destination
                 if dests:
-                    new_state_vectors[-2, i] = self.random_state.choice(list(dests))
+                    new_state_vectors[-2, i] = rng.choice(list(dests))
 
         # 3) Process edge change
         # The CV propagation may lead to r's which are either less that zero or more than the
@@ -150,10 +144,9 @@ class OptimalPathToDestinationTransitionModel(TransitionModel, TimeVariantModel)
         if covar is None or None in covar:
             raise ValueError("Cannot generate rvs from None-type covariance")
 
-        random_state = random_state if random_state is not None else self.random_state
-
         noise = multivariate_normal.rvs(
-            np.zeros(self.ndim), covar, num_samples, random_state=random_state)
+            np.zeros(self.ndim), covar, num_samples,
+            random_state=self._get_random_state(random_state))
 
         noise = np.atleast_2d(noise)
 

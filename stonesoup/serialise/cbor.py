@@ -57,6 +57,7 @@ import cbor2
 import numpy as np
 
 from ..base import Base, Property
+from ..random import random_state_from_dict, random_state_to_dict
 from ..sensor.sensor import Sensor
 from ..types.angle import Angle
 from ..types.array import Matrix, StateVector
@@ -163,6 +164,8 @@ class CBOR:
             datetime.timedelta: _encode_timedelta,
             deque: _encode_deque,
             Probability: _encode_probability,
+            np.random.RandomState: _encode_random_state,
+            np.random.Generator: _encode_random_state,
         }
         # Type specific encoders, for subclasses (checked in order)
         self._multi_encoders = [
@@ -182,6 +185,8 @@ class CBOR:
             type_name(deque): deque,
             type_name(Path): Path,
             type_name(Probability): lambda log_value: Probability(log_value, log_value=True),
+            **{name: lambda state, class_=class_: random_state_from_dict(class_, state)
+               for class_, name in _RANDOM_STATE_NAMES.items()},
         }
         for class_ in _all_subclasses(Angle):
             self._decoders[type_name(class_)] = class_
@@ -466,6 +471,35 @@ def _encode_timedelta(encoder, obj):
 
 def _encode_path(encoder, obj):
     _encode_object(encoder, type_name(Path), str(obj))
+
+
+_RANDOM_STATE_NAMES = {
+    np.random.RandomState: "numpy.random.RandomState",
+    np.random.Generator: "numpy.random.Generator",
+}
+
+
+def _encode_random_state_data(encoder, value):
+    # Encoded directly, avoiding temporary containers being marked as shareable
+    if isinstance(value, dict):
+        encoder.encode_length(_MAJOR_MAP, len(value))
+        for key, item in value.items():
+            encoder.encode(key)
+            _encode_random_state_data(encoder, item)
+    elif isinstance(value, np.ndarray):
+        _encode_multi_dim_array(encoder, value)
+    else:
+        encoder.encode(value)
+
+
+@cbor2.shareable_encoder
+def _encode_random_state(encoder, obj):
+    """Encode numpy.random.RandomState or numpy.random.Generator, with its full state (see
+    :func:`~.random_state_to_dict`)."""
+    encoder.encode_length(_MAJOR_TAG, TAG_OBJECT)
+    encoder.encode_length(_MAJOR_ARRAY, 2)
+    encoder.encode(_RANDOM_STATE_NAMES[type(obj)])
+    _encode_random_state_data(encoder, random_state_to_dict(obj))
 
 
 @cbor2.shareable_encoder

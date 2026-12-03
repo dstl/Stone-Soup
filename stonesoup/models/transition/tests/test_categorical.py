@@ -46,3 +46,18 @@ def test_categorical_transition_model():
     # Test no time-interval
     new_vector = model.function(state)
     assert np.allclose(new_vector, state.state_vector)
+
+
+def test_categorical_transition_model_seeding():
+    from ....random import make_random_state
+    from ....tests.seeding import check_seeding
+    state = CategoricalState([0.2, 0.3, 0.5])
+
+    def call(model, random_state):
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        return [model.function(state, time_interval=timedelta(seconds=1), noise=True,
+                               random_state=random_state)
+                for _ in range(20)]
+
+    check_seeding(
+        lambda seed: MarkovianTransitionModel(np.full((3, 3), 1/3), seed=seed), call)

@@ -2,10 +2,13 @@ import numpy as np
 import pytest
 
 from ...types.particle import Particle
+from ...types.array import StateVectors
 from ...types.state import ParticleState
 from ..particle import SystematicResampler, MultinomialResampler, StratifiedResampler, \
     ResidualResampler, ResidualMethod
 from ..particle import ESSResampler
+from ...random import make_random_state
+from ...tests.seeding import check_seeding
 
 
 def test_residual_method_errors():
@@ -457,3 +460,39 @@ def test_residual_systematic_alternating():
     # residual also gets resampled
     assert odd >= even
     assert resampler.residual_method == ResidualMethod.SYSTEMATIC
+
+
+@pytest.mark.parametrize('resampler_factory', [
+    lambda seed: SystematicResampler(seed=seed),
+    lambda seed: MultinomialResampler(seed=seed),
+    lambda seed: StratifiedResampler(seed=seed),
+    lambda seed: ResidualResampler(residual_method=ResidualMethod.MULTINOMIAL, seed=seed),
+    lambda seed: ResidualResampler(residual_method=ResidualMethod.SYSTEMATIC, seed=seed),
+    lambda seed: ResidualResampler(residual_method=ResidualMethod.STRATIFIED, seed=seed),
+    lambda seed: ESSResampler(threshold=np.inf, resampler=MultinomialResampler(seed=seed)),
+], ids=['systematic', 'multinomial', 'stratified', 'residual-multinomial',
+        'residual-systematic', 'residual-stratified', 'ess'])
+def test_seeding(resampler_factory):
+    nparts = 100
+    weights = 1 + (np.arange(nparts) * 37 % 11).astype(float)
+    particles = ParticleState(StateVectors(np.arange(nparts)[np.newaxis, :].astype(float)),
+                              weight=weights / np.sum(weights))
+
+    def call(resampler, random_state):
+        # Multiple calls, as single draw for systematic resampling can coincide for some seeds
+        random_state = random_state if random_state is None else make_random_state(random_state)
+        return [resampler.resample(particles, random_state=random_state).state_vector
+                for _ in range(3)]
+
+    check_seeding(resampler_factory, call)
+
+
+def test_ess_resampler_without_random_state():
+    class OldResampler(SystematicResampler):
+        def resample(self, particles, nparts=None):
+            return super().resample(particles, nparts)
+
+    particles = ParticleState(StateVectors(np.arange(4)[np.newaxis, :].astype(float)),
+                              weight=np.array([0.97, 0.01, 0.01, 0.01]))
+    resampler = ESSResampler(resampler=OldResampler())
+    assert len(resampler.resample(particles)) == 4

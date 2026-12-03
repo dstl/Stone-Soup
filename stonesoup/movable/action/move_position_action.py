@@ -6,6 +6,7 @@ import numpy as np
 from scipy.stats import qmc
 
 from ...base import Property
+from ...random import RandomMixIn, resolve_random_state
 from ...sensormanager.action import ActionGenerator, Action
 from ...types.state import StateVector
 
@@ -108,7 +109,7 @@ class NStepDirectionalGridActionGenerator(GridActionGenerator):
                                              target_value=target_value)
 
 
-class SamplePositionActionGenerator(ActionGenerator):
+class SamplePositionActionGenerator(RandomMixIn, ActionGenerator):
     """Base action generator for sampling approaches to action generation. The action
     generator requires the user to define a number of samples to generate
     (:attr:`n_samples`) according to the defined sampling technique."""
@@ -189,9 +190,10 @@ class CircleSamplePositionActionGenerator(SamplePositionActionGenerator):
                              f"is designed for 2D action generation only.")
 
     @staticmethod
-    def _generate_samples(n_samples, qmc_engine=None):
+    def _generate_samples(n_samples, qmc_engine=None, random_state=None):
         if qmc_engine is None:
-            return np.random.uniform([0, 0], [1, 2*np.pi], (n_samples, 2))
+            return resolve_random_state(random_state).uniform(
+                [0, 0], [1, 2*np.pi], (n_samples, 2))
 
         radius_angle_samples = qmc_engine.random(n_samples)
         radius_angle_samples[:, 1] *= 2*np.pi
@@ -203,13 +205,14 @@ class CircleSamplePositionActionGenerator(SamplePositionActionGenerator):
                                  end_time=self.end_time,
                                  target_value=self.current_value)
 
+        rng = self._get_random_state()
         qmc_engine = None
         if self.use_qmc:
             qmc_engine = qmc.Sobol(d=2, scramble=False)
             # The first Sobol point is the origin, which duplicates the default action.
             qmc_engine.random(1)
 
-        radius_angle_samples = self._generate_samples(self.n_samples, qmc_engine)
+        radius_angle_samples = self._generate_samples(self.n_samples, qmc_engine, rng)
 
         sample_values = self.maximum_travel*np.sqrt(radius_angle_samples[:, 0]) *\
             np.array([np.sin(radius_angle_samples[:, 1]), np.cos(radius_angle_samples[:, 1])])
@@ -225,7 +228,7 @@ class CircleSamplePositionActionGenerator(SamplePositionActionGenerator):
                 _, idx = np.where(np.logical_or(
                     target_values[self.action_mapping, :] > self.action_space[:, [1]],
                     target_values[self.action_mapping, :] < self.action_space[:, [0]]))
-                radius_angle_samples = self._generate_samples(len(idx), qmc_engine)
+                radius_angle_samples = self._generate_samples(len(idx), qmc_engine, rng)
                 sample_values = self.maximum_travel*np.sqrt(radius_angle_samples[:, 0]) *\
                     np.array([np.sin(radius_angle_samples[:, 1]),
                               np.cos(radius_angle_samples[:, 1])])

@@ -1,9 +1,11 @@
 import copy
 from functools import partial
 
+
 import numpy as np
 
 from ..base import Property
+from ..random import RandomMixIn, make_random_state
 from ..functions import (gauss2sigma, unscented_transform, cub_points_and_tf)
 from ..models.base import LinearModel
 from ..models.transition.base import TransitionModel
@@ -325,7 +327,7 @@ class UnscentedKalmanSmoother(KalmanSmoother):
         return cross_covar @ np.linalg.inv(prediction.covar)
 
 
-class StochasticIntegrationSmoother(KalmanSmoother):
+class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
     r"""
     The stochastic integration version of the Kalman filter.
     As with the parent version of the Kalman smoother,
@@ -345,7 +347,29 @@ class StochasticIntegrationSmoother(KalmanSmoother):
         default=5, doc="order of SIR (orders 1, 3, 5 are currently supported)"
     )
 
-    def _smooth_gain(self, state, prediction, time_interval, **kwargs):
+    def smooth(self, track, random_state=None, **kwargs):
+        """
+        Perform the backward recursion to smooth the track.
+
+        Parameters
+        ----------
+        track : :class:`~.Track`
+            The input track.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used for stochastic integration. Default `None`, where the smoother's
+            own random state is used (see :mod:`stonesoup.random`).
+
+        Returns
+        -------
+         : :class:`~.Track`
+            Shallow copy of input track with smoothed states
+        """
+        if random_state is not None:
+            # Single random state, used for all states
+            kwargs['random_state'] = make_random_state(random_state)
+        return super().smooth(track, **kwargs)
+
+    def _smooth_gain(self, state, prediction, time_interval, random_state=None, **kwargs):
         """Calculate the smoothing gain
 
         Parameters
@@ -365,6 +389,7 @@ class StochasticIntegrationSmoother(KalmanSmoother):
         """
 
         # - initialisation
+        rng = self._get_random_state(random_state)
         predMean = prediction.mean
         filtMean = state.mean
         filtVar = state.covar
@@ -392,7 +417,7 @@ class StochasticIntegrationSmoother(KalmanSmoother):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sf,
                                                     efMean,
                                                     transition_function,
-                                                    prediction)
+                                                    prediction, rng)
             # Stochastic integration rule for predictive measurement
             # mean and covariance matrix
             fpoints_diff = fpoints - predMean

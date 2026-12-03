@@ -6,6 +6,7 @@ import numpy as np
 from ...types.state import State
 from ..simple import SimpleDetectionSimulator, SwitchDetectionSimulator, \
     SingleTargetGroundTruthSimulator, SwitchOneTargetGroundTruthSimulator
+from ...tests.seeding import check_seeding
 
 
 @pytest.fixture(params=[datetime.timedelta(seconds=1),
@@ -110,3 +111,19 @@ def test_switch_detection_simulator(
     # of detection at some point.
     assert len(total_detections - clutter_detections) \
         < len(test_detections - test_clutter_detections)
+
+
+def test_simple_detection_simulator_seeding(transition_model1, measurement_model):
+    initial_state = State(
+        np.array([[0], [0], [0], [0]]), timestamp=datetime.datetime(2026, 1, 1))
+    meas_range = np.array([[-1, 1], [-1, 1]]) * 50
+
+    def call(simulator, random_state):
+        return [sorted(np.ravel(detection.state_vector).tolist() for detection in detections)
+                for _, detections in simulator.detections_gen(random_state)]
+
+    check_seeding(
+        lambda seed: SimpleDetectionSimulator(
+            SingleTargetGroundTruthSimulator(transition_model1, initial_state, number_steps=20),
+            measurement_model, meas_range, detection_probability=0.5, clutter_rate=2, seed=seed),
+        call)

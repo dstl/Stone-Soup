@@ -25,6 +25,7 @@ from ...types.detection import Detection, TrueDetection
 from ...types.hypothesis import SingleHypothesis
 from ...types.prediction import Prediction
 from ...types.state import GaussianState, ParticleState
+from ...tests.seeding import check_seeding
 from ...types.update import ParticleStateUpdate, Update, GaussianMixtureUpdate, \
     ASDGaussianStateUpdate, EnsembleStateUpdate
 from ..simple import (
@@ -661,3 +662,28 @@ def test_particle_gaussian_initiator(dummy_particle_initiator):
                np.allclose(track.state.mean, detections[1].state_vector, atol=0.5)
         assert np.allclose(track.covar, measurement_model.covar(), atol=0.5)
         assert track.timestamp == timestamp
+
+
+@pytest.mark.parametrize("initiator_class, size_property", [
+    (GaussianParticleInitiator, 'number_particles'),
+    (EnsembleInitiator, 'ensemble_size'),
+])
+def test_sampling_initiator_seeding(initiator_class, size_property):
+    timestamp = datetime.datetime(2026, 1, 1)
+    detection = Detection(np.array([[5]]), timestamp)
+
+    def factory(seed):
+        gaussian_initiator = SinglePointInitiator(
+            GaussianState(np.array([[0]]), np.array([[100]])),
+            LinearGaussian(1, [0], np.array([[1]])))
+        return initiator_class(gaussian_initiator, **{size_property: 20}, seed=seed)
+
+    def call(initiator, random_state):
+        tracks = initiator.initiate({detection}, timestamp, random_state=random_state)
+        return next(iter(tracks)).state_vector
+
+    check_seeding(factory, call)
+
+    # Prior state sampled on construction
+    check_seeding(factory, lambda initiator, _: initiator.prior_state.state_vector,
+                  random_state_arg=False)

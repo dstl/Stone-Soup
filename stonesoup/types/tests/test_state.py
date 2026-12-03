@@ -1029,3 +1029,18 @@ def test_kernel_particle_state():
     assert 4 == prior.ndim
     assert np.array_equal(state_vector @ weights[:, np.newaxis], prior.mean)
     assert np.array_equal(state_vector @ np.diag(weights) @ state_vector.T, prior.covar)
+
+
+@pytest.mark.parametrize('generate', [ParticleState.generate_particles,
+                                      EnsembleState.generate_ensemble])
+def test_generate_random_state(generate):
+    from ...tests.seeding import assert_global_random_state_unchanged
+    mean, covar = np.array([[1.], [2.]]), np.diag([1., 2.])
+    with assert_global_random_state_unchanged():
+        vectors = generate(mean, covar, 10, random_state=np.random.default_rng(1))
+        assert np.array_equal(
+            vectors, generate(mean, covar, 10, random_state=np.random.default_rng(1)))
+        assert np.array_equal(
+            generate(mean, covar, 10, np.random.RandomState(2)),
+            generate(mean, covar, 10, 2))
+    assert vectors.shape == (2, 10)

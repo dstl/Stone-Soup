@@ -45,6 +45,7 @@ import ruamel.yaml
 from ruamel.yaml.constructor import ConstructorError
 
 from ..base import Base, Property
+from ..random import random_state_from_dict, random_state_to_dict
 from ..types.angle import Angle
 from ..types.array import Matrix, StateVector
 from ..types.numeric import Probability
@@ -68,6 +69,9 @@ def init_typ(yaml):
     yaml.constructor.add_constructor("!numpy.ndarray", ndarray_from_yaml)
     yaml.representer.add_multi_representer(np.integer, yaml.representer.yaml_representers[int])
     yaml.representer.add_multi_representer(np.floating, npfloating_as_yaml)
+    for class_ in (np.random.RandomState, np.random.Generator):
+        yaml.representer.add_representer(class_, random_state_to_yaml)
+        yaml.constructor.add_constructor(_RANDOM_STATE_TAGS[class_], random_state_from_yaml)
 
     # Datetime
     yaml.representer.add_representer(datetime.timedelta, timedelta_to_yaml)
@@ -232,6 +236,52 @@ def array_from_yaml(constructor, tag_suffix, node):
     """Convert YAML to numpy.ndarray."""
     class_ = get_class(f'!stonesoup.types.array.{tag_suffix}')
     return class_(constructor.construct_sequence(node, deep=True))
+
+
+_RANDOM_STATE_TAGS = {
+    np.random.RandomState: "!numpy.random.RandomState",
+    np.random.Generator: "!numpy.random.Generator",
+}
+
+
+def _random_state_to_yaml_data(representer, value):
+    if isinstance(value, dict):
+        return {key: _random_state_to_yaml_data(representer, item) for key, item in value.items()}
+    elif isinstance(value, np.ndarray):
+        sequence = value.tolist()
+        # If using "round trip" type, use flow style to make more compact
+        if 'rt' in representer.dumper.typ:
+            sequence = representer.dumper.seq(sequence)
+            sequence.fa.set_flow_style()
+        return sequence
+    return value
+
+
+def random_state_to_yaml(representer, node):
+    """Convert numpy.random.RandomState or numpy.random.Generator to YAML.
+
+    Stored as mapping of the full state (see :func:`~.random_state_to_dict`)."""
+    return representer.represent_mapping(
+        _RANDOM_STATE_TAGS[type(node)],
+        _random_state_to_yaml_data(representer, random_state_to_dict(node)))
+
+
+def random_state_from_yaml(constructor, node):
+    """Convert YAML to numpy.random.RandomState or numpy.random.Generator."""
+    class_ = next(class_ for class_, tag in _RANDOM_STATE_TAGS.items() if tag == node.tag)
+    constructor.deep_construct = True
+    if isinstance(constructor, ruamel.yaml.constructor.RoundTripConstructor):
+        state = ruamel.yaml.CommentedMap()
+        constructor.construct_mapping(node, state, deep=True)
+    else:
+        state = constructor.construct_mapping(node, deep=True)
+    return random_state_from_dict(class_, _to_dict(state))
+
+
+def _to_dict(value):
+    if isinstance(value, dict):
+        return {key: _to_dict(item) for key, item in value.items()}
+    return value
 
 
 def timedelta_to_yaml(representer, node):

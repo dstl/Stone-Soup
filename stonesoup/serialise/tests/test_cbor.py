@@ -8,12 +8,14 @@ import pytest
 
 cbor2 = pytest.importorskip("cbor2")
 
-from .test_yaml import TestSensor, first_class, second_class  # noqa: E402
+from .test_yaml import (  # noqa: E402
+    TestSensor, first_class, second_class, RANDOM_STATES, RANDOM_STATE_IDS)
 from .. import CBOR  # noqa: E402
 from ..cbor import _encode_object  # noqa: E402
 from ..yaml import get_class  # noqa: E402
 from ...base import Property  # noqa: E402
 from ...tests.conftest import _TestBase  # noqa: E402
+from ...tests.test_random import RandomComponent  # noqa: E402
 from ...types.angle import Angle, Bearing, Elevation, Longitude, Latitude  # noqa: E402
 from ...types.array import Matrix, StateVector, StateVectors, CovarianceMatrix  # noqa: E402
 from ...types.numeric import Probability  # noqa: E402
@@ -510,3 +512,37 @@ def test_main_module(tmpdir):
          '--compact', str(path)],
         capture_output=True, text=True, env=env, check=True)
     assert result.stdout == '{"a": [1, 2]}\n'
+
+
+@pytest.mark.parametrize('random_state_factory', RANDOM_STATES, ids=RANDOM_STATE_IDS)
+def test_random_state(serialiser, random_state_factory):
+    random_state = random_state_factory()
+    random_state.standard_normal(3)  # Advance state (and leave cached Gaussian for legacy)
+
+    new_random_state = serialiser.loads(serialiser.dumps(random_state))
+    assert type(new_random_state) is type(random_state)
+    # Continues from same state
+    assert np.array_equal(new_random_state.standard_normal(5), random_state.standard_normal(5))
+
+
+def test_random_state_shared():
+    serialiser = CBOR()
+    generator = np.random.default_rng(1)
+    new_data = serialiser.loads(serialiser.dumps([generator, generator]))
+    assert new_data[0] is new_data[1]
+
+
+def test_random_state_bad_bit_generator(serialiser):
+    data = cbor2.dumps(cbor2.CBORTag(
+        27, ["numpy.random.Generator", {'bit_generator': 'RandomState', 'state': {}}]))
+    with pytest.raises(cbor2.CBORDecodeError) as excinfo:
+        serialiser.loads(data)
+    assert "Unknown bit generator" in str(excinfo.value.__cause__)
+
+
+def test_seeded_component(serialiser):
+    component = RandomComponent(1., seed=np.random.default_rng(1))
+    component.sample()
+    new_component = serialiser.loads(serialiser.dumps(component))
+    assert new_component.random_state is new_component.seed
+    assert np.array_equal(new_component.sample(), component.sample())

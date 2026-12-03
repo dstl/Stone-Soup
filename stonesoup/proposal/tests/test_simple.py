@@ -8,6 +8,7 @@ import pytest
 from stonesoup.proposal.simple import DynamicsProposal, KalmanProposal
 from stonesoup.models.control.linear import LinearControlModel
 from stonesoup.models.transition.linear import ConstantVelocity
+from stonesoup.types.array import StateVectors
 from stonesoup.types.particle import Particle
 from stonesoup.types.prediction import ParticleStatePrediction
 from stonesoup.predictor.kalman import KalmanPredictor
@@ -17,6 +18,7 @@ from stonesoup.predictor.particle import ParticlePredictor
 from stonesoup.types.detection import Detection
 from stonesoup.models.measurement.linear import LinearGaussian
 from stonesoup.types.hypothesis import SingleHypothesis
+from stonesoup.tests.seeding import check_seeding
 
 
 @pytest.fixture(params=[True, False])
@@ -149,3 +151,19 @@ def test_kf_proposal(control_model, control_input):
     assert particle_proposal.state_vector.shape == prior.state_vector.shape
     assert np.allclose(particle_proposal.mean, eval_state.state_vector, rtol=1)
     assert particle_proposal.timestamp == new_timestamp
+
+
+def test_kalman_proposal_seeding():
+    cv = ConstantVelocity(noise_diff_coeff=0.1)
+    lg = LinearGaussian(ndim_state=2, mapping=[0], noise_covar=np.diag([0.1]))
+    timestamp = datetime.datetime(2026, 1, 1)
+    new_timestamp = timestamp + datetime.timedelta(seconds=2)
+    prior = ParticleState(
+        StateVectors([[1., 2., 3., 1., 2., 3.], [1., 1., 1., 2., 2., 2.]]),
+        weight=np.full(6, 1/6), timestamp=timestamp)
+    detection = Detection([[5.]], timestamp=new_timestamp, measurement_model=lg)
+
+    check_seeding(
+        lambda seed: KalmanProposal(KalmanPredictor(cv), KalmanUpdater(lg), seed=seed),
+        lambda proposal, random_state: proposal.rvs(
+            prior, measurement=detection, random_state=random_state).state_vector)

@@ -183,7 +183,7 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
     """
     number_steps: int = Property(doc="Number of recursive steps")
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, **kwargs):
         r"""The BayesianRecursiveEnsembleUpdater update method. The Ensemble Kalman filter
         simply uses the Kalman Update scheme
         to evolve a set or Ensemble
@@ -198,14 +198,24 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to generate the measurement ensembles, and passed on when
+            predicting the measurement. Default `None`, where the updater's own
+            random state is used to generate the measurement ensembles (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         : :class:`~.EnsembleStateUpdate`
             The posterior state which contains an ensemble of state vectors
             and a timestamp.
         """
+        rng = self._get_random_state(random_state)
+        if random_state is not None:
+            kwargs['random_state'] = rng
+
         # Assigning more readable variable names
-        hypothesis = self._check_measurement_prediction(hypothesis)
+        hypothesis = self._check_measurement_prediction(hypothesis, **kwargs)
         num_vectors = hypothesis.prediction.num_vectors
 
         nhypothesis = copy.copy(hypothesis)
@@ -223,10 +233,11 @@ class RecursiveEnsembleUpdater(ExtendedKalmanUpdater, EnsembleUpdater):
             measurement_ensemble = nhypothesis.prediction.generate_ensemble(
                 mean=hypothesis.measurement.state_vector,
                 covar=self.measurement_model.covar(),
-                num_vectors=num_vectors)
+                num_vectors=num_vectors,
+                random_state=rng)
 
             # Recalculate measurement prediction
-            nhypothesis = self._check_measurement_prediction(nhypothesis)
+            nhypothesis = self._check_measurement_prediction(nhypothesis, **kwargs)
 
             # Calculate Kalman Gain according to Dr. Jan Mandel's EnKF formalism.
             innovation_ensemble = nhypothesis.prediction.state_vector - nhypothesis.prediction.mean

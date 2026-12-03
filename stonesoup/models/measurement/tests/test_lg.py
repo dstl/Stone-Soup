@@ -106,3 +106,19 @@ def test_lgmodel(H, R, ndim_state, mapping):
     # Check first values produced by seed match
     for _ in range(3):
         assert all(lg1.rvs() == lg2.rvs())
+
+
+@pytest.mark.parametrize('method', ['rvs', 'function'])
+def test_seeding(method):
+    from ....tests.seeding import check_seeding
+    from ....types.state import State
+
+    def call(model, random_state):
+        if method == 'rvs':
+            return model.rvs(num_samples=5, random_state=random_state)
+        return model.function(State([[1.], [2.], [3.]]), noise=True, random_state=random_state)
+
+    check_seeding(
+        lambda seed: LinearGaussian(
+            ndim_state=3, mapping=(0, 2), noise_covar=np.eye(2), seed=seed),
+        call)

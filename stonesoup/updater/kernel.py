@@ -9,9 +9,10 @@ from ..types.array import StateVectors
 from ..types.prediction import MeasurementPrediction
 from ..types.update import Update
 from ..base import Property
+from ..random import RandomMixIn
 
 
-class AdaptiveKernelKalmanUpdater(Updater):
+class AdaptiveKernelKalmanUpdater(RandomMixIn, Updater):
     """The adaptive kernel Kalman updater uses the predictions from the predictor to generate the
      measurement particles and update the posterior kernel weight vector and covariance matrix.
      Additionally, the updater generates new proposal particles at every step to refine the state
@@ -38,7 +39,7 @@ class AdaptiveKernelKalmanUpdater(Updater):
             state_prediction,
             state_vector=new_state_vector)
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, **kwargs):
         r"""The adaptive kernel Kalman update method. Given a hypothesised association between
         a predicted state or predicted measurement and an actual measurement,
         calculate the posterior state.
@@ -49,6 +50,10 @@ class AdaptiveKernelKalmanUpdater(Updater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state used to generate new proposal particles, and passed to
+            :meth:`predict_measurement`. Default `None`, where the updater's own random state is
+            used to generate proposal particles (see :mod:`stonesoup.random`).
         **kwargs : various
             These are passed to :meth:`predict_measurement`
 
@@ -58,6 +63,10 @@ class AdaptiveKernelKalmanUpdater(Updater):
             The posterior state Gaussian with mean :math:`\mathbf{x}_{k|k}` and
             covariance :math:`P_{x|x}`
         """
+
+        rng = self._get_random_state(random_state)
+        if random_state is not None:
+            kwargs['random_state'] = rng
 
         # Get the predicted state out of the hypothesis
         predicted_state = hypothesis.prediction
@@ -94,7 +103,7 @@ class AdaptiveKernelKalmanUpdater(Updater):
             predicted_state.state_vector @ updated_covariance @ predicted_state.state_vector.T))
 
         new_state_vector = multivariate_normal.rvs(
-            pred_mean, pred_covar, size=len(predicted_state)
+            pred_mean, pred_covar, size=len(predicted_state), random_state=rng
         )
 
         return Update.from_state(

@@ -1,6 +1,5 @@
 import copy
 from datetime import datetime
-import random
 
 import networkx as nx
 import numpy as np
@@ -11,11 +10,12 @@ from stonesoup.architecture.edge import FusionQueue
 from stonesoup.architecture.node import SensorFusionNode, RepeaterNode
 from stonesoup.base import Base, Property
 from stonesoup.feeder.track import Tracks2GaussianDetectionFeeder
+from stonesoup.random import RandomMixIn
 from stonesoup.sensor.sensor import Sensor
 from stonesoup.tracker import Tracker
 
 
-class InformationArchitectureGenerator(Base):
+class InformationArchitectureGenerator(RandomMixIn, Base):
     """
     Convenience class that can be used to generate one or multiple
     :class:`~.InformationArchitecture`s given a set of input parameters.
@@ -75,18 +75,25 @@ class InformationArchitectureGenerator(Base):
         if self.arch_type not in ['decentralised', 'hierarchical']:
             raise ValueError('arch_style must be "decentralised" or "hierarchical"')
 
-    def generate(self):
+    def generate(self, random_state=None):
         """
         Generate one or more InformationArchitecture objects based on the generator's parameters.
+
+        Parameters
+        ----------
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the generator's own random state is used
+            (see :attr:`seed`).
 
         Returns
         -------
         list
             List of generated InformationArchitecture objects.
         """
-        edgelist, node_labels = self._generate_edgelist()
+        rng = self._get_random_state(random_state)
+        edgelist, node_labels = self._generate_edgelist(rng)
 
-        nodes = self._assign_nodes(node_labels)
+        nodes = self._assign_nodes(node_labels, rng)
 
         archs = list()
         for architecture in nodes.keys():
@@ -105,7 +112,8 @@ class InformationArchitectureGenerator(Base):
         arch = InformationArchitecture(arch_edges, self.start_time)
         return arch
 
-    def _assign_nodes(self, node_labels):
+    def _assign_nodes(self, node_labels, rng=None):
+        rng = self._get_random_state(rng)
 
         nodes = {}
         for architecture in range(self.n_archs):
@@ -129,8 +137,8 @@ class InformationArchitectureGenerator(Base):
             elif label.startswith('sf'):
 
                 pos = np.array(
-                    [[p + random.uniform(-d, d)] for p, d in zip(self.base_sensor.position,
-                                                                 self.sensor_max_distance)])
+                    [[p + rng.uniform(-d, d)] for p, d in zip(self.base_sensor.position,
+                                                              self.sensor_max_distance)])
 
                 for architecture in range(self.n_archs):
                     s = copy.deepcopy(self.base_sensor)
@@ -150,8 +158,8 @@ class InformationArchitectureGenerator(Base):
 
             elif label.startswith('s'):
                 pos = np.array(
-                    [[p + random.uniform(-d, d)] for p, d in zip(self.base_sensor.position,
-                                                                 self.sensor_max_distance)])
+                    [[p + rng.uniform(-d, d)] for p, d in zip(self.base_sensor.position,
+                                                              self.sensor_max_distance)])
                 for architecture in range(self.n_archs):
                     s = copy.deepcopy(self.base_sensor)
                     s.position = pos
@@ -169,7 +177,8 @@ class InformationArchitectureGenerator(Base):
 
         return nodes
 
-    def _generate_edgelist(self):
+    def _generate_edgelist(self, rng=None):
+        rng = self._get_random_state(rng)
 
         edges = []
 
@@ -193,10 +202,10 @@ class InformationArchitectureGenerator(Base):
                     else:
                         if node.startswith('s') and not node.startswith('sf'):
                             source = node
-                            target = nodes[random.randint(0, n - 1)]
+                            target = nodes[rng.choice(n)]
                         else:
                             source = node
-                            target = nodes[random.randint(0, i - 1)]
+                            target = nodes[rng.choice(i)]
 
                     # Create edge
                     edge = (source, target)
@@ -218,15 +227,15 @@ class InformationArchitectureGenerator(Base):
                     source = target = -1
                     if i < self.n_nodes:
                         source = nodes[i]
-                        target = nodes[random.randint(
-                            0, min(i - 1, len(nodes) - self.n_sensor_nodes - 1))]
+                        target = nodes[rng.choice(
+                            min(i, len(nodes) - self.n_sensor_nodes))]
 
                     else:
                         while source == target \
                                 or (source, target) in edges \
                                 or (target, source) in edges:
-                            source = nodes[random.randint(0, len(nodes) - 1)]
-                            target = nodes[random.randint(0, len(nodes) - self.n_sensor_nodes - 1)]
+                            source = nodes[rng.choice(len(nodes))]
+                            target = nodes[rng.choice(len(nodes) - self.n_sensor_nodes)]
 
                     edges.append((source, target))
 
@@ -253,20 +262,27 @@ class NetworkArchitectureGenerator(InformationArchitectureGenerator):
             "network architecture to represent a single edge in the information architecture.",
         default=(1, 2))
 
-    def generate(self):
+    def generate(self, random_state=None):
         """
         Generate one or more NetworkArchitecture objects based on the generator's parameters.
+
+        Parameters
+        ----------
+        random_state : :data:`~stonesoup.random.SeedType`, optional
+            Random state to use. Default `None`, where the generator's own random state is used
+            (see :attr:`seed`).
 
         Returns
         -------
         list
             List of generated NetworkArchitecture objects.
         """
-        edgelist, node_labels = self._generate_edgelist()
+        rng = self._get_random_state(random_state)
+        edgelist, node_labels = self._generate_edgelist(rng)
 
-        edgelist, node_labels = self._add_network(edgelist, node_labels)
+        edgelist, node_labels = self._add_network(edgelist, node_labels, rng)
 
-        nodes = self._assign_nodes(node_labels)
+        nodes = self._assign_nodes(node_labels, rng)
 
         archs = list()
         for architecture in nodes.keys():
@@ -274,13 +290,15 @@ class NetworkArchitectureGenerator(InformationArchitectureGenerator):
             archs.append(arch)
         return archs
 
-    def _add_network(self, edgelist, nodes):
+    def _add_network(self, edgelist, nodes, rng=None):
+        rng = self._get_random_state(rng)
+
         network_edgelist = []
         i = 0
         for e in edgelist:
             # Choose number of routes between two information architecture nodes
             n = self.n_routes[0] if len(self.n_routes) == 1 else \
-                random.randint(self.n_routes[0], self.n_routes[1])
+                self.n_routes[0] + rng.choice(self.n_routes[1] - self.n_routes[0] + 1)
 
             for route in range(n):
                 r_lab = 'r' + str(i)
