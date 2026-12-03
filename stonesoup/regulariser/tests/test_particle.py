@@ -274,3 +274,30 @@ def test_multi_model_regulariser(
 
     assert not np.array_equal(update.state_vector, new_particles.state_vector)
     assert np.array_equal(update.log_weight, new_particles.log_weight)
+
+
+def test_regulariser_set_order():
+    # Regularised particles don't depend on the order of the hypotheses' detections
+    from ...tests.seeding import check_set_order_independence
+    from ...types.multihypothesis import MultipleHypothesis
+
+    def run():
+        timestamp = datetime.datetime(2026, 1, 1)
+        nparticles = 100
+        rng = np.random.default_rng(1)
+        particles = ParticleState(
+            StateVectors(rng.multivariate_normal([0., 0.], np.eye(2), size=nparticles).T),
+            weight=np.full(nparticles, 1/nparticles), timestamp=timestamp)
+        prediction = ParticleStatePrediction(particles.state_vector, weight=particles.weight,
+                                             timestamp=timestamp, transition_model=None)
+        # Detections with different measurement models, so result depends on order used
+        hypotheses = MultipleHypothesis([
+            SingleHypothesis(prediction=prediction, measurement=Detection(
+                state_vector=np.array([[x], [0.]]), timestamp=timestamp,
+                measurement_model=LinearGaussian(
+                    ndim_state=2, mapping=(0, 1), noise_covar=np.eye(2) * scale)))
+            for x, scale in [(0., 1.), (1., 4.)]])
+        state_update = Update.from_state(state=prediction, hypothesis=hypotheses)
+        return MCMCRegulariser(seed=1).regularise(particles, state_update).state_vector
+
+    check_set_order_independence(run)

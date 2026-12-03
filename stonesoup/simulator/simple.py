@@ -40,7 +40,7 @@ class SingleTargetGroundTruthSimulator(GroundTruthSimulator):
         gttrack = GroundTruthPath([
             GroundTruthState(self.initial_state.state_vector, timestamp=time,
                              metadata={"index": self.index})])
-        yield time, {gttrack}
+        yield time, OrderedSet([gttrack])
 
         for _ in range(self.number_steps - 1):
             time += self.timestep
@@ -50,7 +50,7 @@ class SingleTargetGroundTruthSimulator(GroundTruthSimulator):
             gttrack.append(GroundTruthState(
                 trans_state_vector, timestamp=time,
                 metadata={"index": self.index}))
-            yield time, {gttrack}
+            yield time, OrderedSet([gttrack])
 
 
 class SwitchOneTargetGroundTruthSimulator(RandomMixIn, SingleTargetGroundTruthSimulator):

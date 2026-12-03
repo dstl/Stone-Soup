@@ -10,6 +10,7 @@ from ..functions import cholesky_eps
 from ..models.transition import TransitionModel
 from ..predictor.particle import MultiModelPredictor
 from ..random import RandomMixIn
+from ..types.orderedset import OrderedSet
 from ..types.state import ParticleState
 
 
@@ -88,7 +89,7 @@ class MCMCRegulariser(RandomMixIn, Regulariser):
 
         hypotheses = posterior.hypothesis if isinstance(posterior.hypothesis, Sequence) \
             else [posterior.hypothesis]
-        detections = {hypothesis.measurement for hypothesis in hypotheses if hypothesis}
+        detections = OrderedSet(hypothesis.measurement for hypothesis in hypotheses if hypothesis)
 
         if detections:
             random_state = self._get_random_state(random_state)
