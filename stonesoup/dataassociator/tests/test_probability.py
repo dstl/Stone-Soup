@@ -121,8 +121,11 @@ def test_no_tracks_probability(associator):
     assert not associations
 
 
-def test_probability_passes_kwargs(associator):
+def test_probability_passes_kwargs(associator, request):
     from unittest import mock
+    if JPDAWithEHM is not None and isinstance(associator, JPDAWithEHM):
+        request.applymarker(pytest.mark.xfail(
+            reason="pyehm's associators don't pass keyword arguments on to the hypothesiser"))
     timestamp = datetime.datetime(2026, 1, 1)
     tracks = {Track([GaussianState(
         np.array([[0, 0, 0, 0]]), np.diag([1, 0.1, 1, 0.1]), timestamp)])}
