@@ -183,6 +183,7 @@ class TPRTreeMixIn(Base):
             dimension=len(self.pos_mapping))
         self._tree = rtree.index.RtreeContainer(properties=tree_property)
         self._coords = dict()
+        self._tree_time = float('-inf')
 
     def _track_tree_coordinates(self, track):
         state_vector = track.mean[self.pos_mapping, :]
@@ -197,17 +198,8 @@ class TPRTreeMixIn(Base):
         min_vel = (vel_vector - vel_delta).ravel()
         max_vel = (vel_vector + vel_delta).ravel()
 
-        insert_time = track.timestamp.astimezone(datetime.timezone.utc).timestamp()
-        if self._coords:
-            # A TPR tree cannot hold entries starting before its current
-            # time (the most recent insertion time). Out-of-sequence
-            # updates can produce such tracks; clamp their entry to the
-            # tree's current time, a slight under-coverage of their true
-            # region, so they remain represented in the tree.
-            tree_time = max(coords[-1] for coords in self._coords.values())
-            insert_time = max(insert_time, tree_time)
-
-        return ((*min_pos, *max_pos), (*min_vel, *max_vel), insert_time)
+        return ((*min_pos, *max_pos), (*min_vel, *max_vel),
+                track.timestamp.astimezone(datetime.timezone.utc).timestamp())
 
     def generate_hypotheses(self, tracks, detections, timestamp, **kwargs):
         # No need for tree here.
@@ -220,8 +212,18 @@ class TPRTreeMixIn(Base):
         c_time = sorted_tracks[0].timestamp
         for track in sorted_tracks:
             if track not in self._tree:  # track not in tree, so insert it
+                if (track in tracks
+                        and track.timestamp.astimezone(datetime.timezone.utc).timestamp()
+                        < self._tree_time):
+                    # A TPR tree cannot hold entries starting before its
+                    # current time (the most recent insertion time).
+                    # Out-of-sequence updates can produce such tracks;
+                    # leave them out of the tree so they are considered
+                    # for every detection below instead.
+                    continue
                 self._coords[track] = self._track_tree_coordinates(track)
                 self._tree.insert(track, self._coords[track])
+                self._tree_time = max(self._tree_time, self._coords[track][-1])
 
             elif track not in tracks:  # track in tree, but not in tracks now; remove it from tree
                 coords = self._coords[track][:-1] + (_tpr_delete_interval(
@@ -232,10 +234,21 @@ class TPRTreeMixIn(Base):
                 coords = self._coords[track][:-1] + (_tpr_delete_interval(
                     self._coords[track][-1], c_time),)
                 self._tree.delete(track, coords)
+                del self._coords[track]
+                if (track.timestamp.astimezone(datetime.timezone.utc).timestamp()
+                        < self._tree_time):
+                    # Out-of-sequence: cannot re-enter the tree yet.
+                    c_time = track.timestamp
+                    continue
                 self._coords[track] = self._track_tree_coordinates(track)
                 self._tree.insert(track, self._coords[track])
+                self._tree_time = max(self._tree_time, self._coords[track][-1])
             # Set current tree to tracks timestamp
             c_time = track.timestamp
+
+        # Tracks left out of the tree above (out-of-sequence timestamps)
+        # are considered candidates for every detection.
+        non_tree_tracks = [track for track in tracks if track not in self._tree]
 
         # With tree up to date, find tracks that intersect with detections
         track_detections = defaultdict(set)
@@ -275,6 +288,8 @@ class TPRTreeMixIn(Base):
                 self._reset_tree()
                 return self.generate_hypotheses(tracks, detections, timestamp, **kwargs)
             for track in intersected_tracks:
+                track_detections[track].add(detection)
+            for track in non_tree_tracks:
                 track_detections[track].add(detection)
 
         return {track: self.hypothesiser.hypothesise(
