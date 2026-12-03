@@ -102,9 +102,10 @@ class CircleSampleActionableMovable(_SampleActionableMovable):
     continues across time steps."""
 
     generator = CircleSamplePositionActionGenerator
-    _generator_kwargs = _SampleActionableMovable._generator_kwargs | {'maximum_travel', 'use_qmc'}
+    _generator_kwargs = _SampleActionableMovable._generator_kwargs | {'max_state_change',
+                                                                      'use_qmc'}
 
-    maximum_travel: float = Property(
+    max_state_change: float = Property(
         default=1.0,
         doc="Maximum possible travel distance. Specifies the radius of "
         "sampling area."

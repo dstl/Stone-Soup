@@ -16,7 +16,7 @@ def test_circle_sample_sobol_actions():
             states=[State(state, timestamp=start_time)],
             position_mapping=(0, 1),
             n_samples=4,
-            maximum_travel=2.,
+            max_state_change=2.,
             use_qmc=True,
         )
     )
@@ -52,7 +52,7 @@ def test_circle_sample_sobol_respects_action_space():
             states=[State(StateVector([0., 0.]), timestamp=start_time)],
             position_mapping=(0, 1),
             n_samples=4,
-            maximum_travel=2.,
+            max_state_change=2.,
             action_space=action_space,
             use_qmc=True,
         )
@@ -88,7 +88,7 @@ def test_circle_sample_seeding():
     def factory(seed):
         return CircleSampleActionableMovable(
             states=[State(StateVector([0., 0.]), timestamp=start_time)],
-            position_mapping=(0, 1), n_samples=4, maximum_travel=2.,
+            position_mapping=(0, 1), n_samples=4, max_state_change=2.,
             action_space=np.array([[-1., 1.], [-1., 1.]]), seed=seed)
 
     def call(movable, _):

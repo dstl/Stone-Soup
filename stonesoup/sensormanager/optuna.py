@@ -1,6 +1,7 @@
 import warnings
 from collections import defaultdict
 from collections.abc import Iterable
+import numpy as np
 
 try:
     import optuna
@@ -11,7 +12,7 @@ except ImportError as error:
 from ..base import Property
 from ..random import RandomMixIn
 from ..sensor.sensor import Sensor
-from .action import RealNumberActionGenerator, Action
+from .action import RealNumberActionGenerator, Action, StateVectorActionGenerator
 from . import SensorManager
 
 
@@ -40,6 +41,14 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
             raise ValueError("At least one of `timeout` and `n_trials` must be set")
         optuna.logging.set_verbosity(optuna.logging.CRITICAL)
 
+    @staticmethod
+    def sample_parameters(max_value, generator):
+        resolution = getattr(generator, "resolution", None)
+
+        if resolution is not None:
+            max_value = np.floor(max_value / resolution) * resolution
+        return max_value, resolution
+
     def choose_actions(self, tracks, timestamp, nchoose=1, random_state=None,
                        **kwargs) -> Iterable[tuple[Sensor, Action]]:
         """Method to find the best actions for the given :attr:`sensors` to according to the
@@ -61,9 +70,9 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
             The actions and associated sensors produced by the sensor manager."""
         all_action_generators = dict()
 
-        for sensor in self.sensors:
-            action_generators = sensor.actions(timestamp)
-            all_action_generators[sensor] = action_generators  # set of generators
+        for actionable in self.actionables:
+            action_generators = actionable.actions(timestamp)
+            all_action_generators[actionable] = action_generators  # set of generators
 
         def config_from_trial(trial):
             config = defaultdict(list)
@@ -74,15 +83,26 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
                         with warnings.catch_warnings():
                             warnings.simplefilter("ignore", UserWarning)
                             value = trial.suggest_float(
-                                f'{i}{j}', generator.min, generator.max + generator.epsilon,
+                                f'{i}_{j}', generator.min, generator.max + generator.epsilon,
                                 step=getattr(generator, 'resolution', None))
+                    elif isinstance(generator, StateVectorActionGenerator):
+                        with warnings.catch_warnings():
+                            warnings.simplefilter("ignore", UserWarning)
+                            value = np.zeros(generator.current_value.shape)
+                            for index in generator.action_mapping:
+                                value[index] = trial.suggest_float(
+                                    f'{i}_{j}_{index}',
+                                    generator.min[index],
+                                    generator.max[index] + generator.epsilon,
+                                    step=getattr(generator, 'resolution', None))
                     else:
                         raise TypeError(f"type {type(generator)} not handled yet")
                     action = generator.action_from_value(value)
                     if action is not None:
                         config[sensor].append(action)
                     else:
-                        config[sensor].append(generator.default_action)
+                        raise optuna.TrialPruned()
+
             return config
 
         def optimise_func(trial):
@@ -101,7 +121,14 @@ class OptunaSensorManager(RandomMixIn, SensorManager):
         for i, (sensor, generators) in enumerate(all_action_generators.items()):
             for j, generator in enumerate(generators):
                 if isinstance(generator, RealNumberActionGenerator):
-                    action = generator.action_from_value(best_params[f'{i}{j}'])
+                    action = generator.action_from_value(best_params[f'{i}_{j}'])
+                elif isinstance(generator, StateVectorActionGenerator):
+                    if not hasattr(generator, "action_from_value"):
+                        raise TypeError(f"type {type(generator)} not handled yet")
+                    value = np.zeros(generator.current_value.shape)
+                    for index in generator.action_mapping:
+                        value[index] = best_params[f'{i}_{j}_{index}']
+                    action = generator.action_from_value(value=value)
                 else:
                     raise TypeError(f"generator type {type(generator)} not supported")
                 if action is not None:
