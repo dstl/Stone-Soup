@@ -5,6 +5,7 @@ from types import FunctionType
 from .base import DetectionFeeder, GroundTruthFeeder
 from ..base import Property
 from ..buffered_generator import BufferedGenerator
+from ..types.orderedset import OrderedSet
 
 
 class MetadataReducer(DetectionFeeder):
@@ -27,7 +28,7 @@ class MetadataReducer(DetectionFeeder):
     @BufferedGenerator.generator_method
     def data_gen(self):
         for time, detections in self.reader:
-            unique_detections = set()
+            unique_detections = OrderedSet()
             sorted_detections = sorted(
                 detections, key=attrgetter('timestamp'), reverse=True)
             meta_values = set()
@@ -86,7 +87,7 @@ class MetadataValueFilter(MetadataReducer):
     @BufferedGenerator.generator_method
     def data_gen(self):
         for time, detections in self.reader:
-            filtered_detections = set()
+            filtered_detections = OrderedSet()
             for detection in detections:
                 value = detection.metadata.get(self.metadata_field)
                 if value is None and self.keep_unmatched:

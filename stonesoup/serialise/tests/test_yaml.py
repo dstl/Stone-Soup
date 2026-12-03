@@ -372,3 +372,20 @@ def test_seeded_component(serialised_file):
     first_sample = component.sample()
     new_component = serialised_file.load(serialised_file.dumps(component))
     assert np.array_equal(new_component.sample(), first_sample)
+
+
+def test_ordered_set(base, serialised_file):
+    from ...types.orderedset import OrderedSet
+    shared = base(1, "shared")
+    instance = OrderedSet([3, "a", shared, 1.5])
+
+    new_instance = serialised_file.load(serialised_file.dumps([instance, shared]))[0]
+    assert isinstance(new_instance, OrderedSet)
+    assert list(new_instance)[:2] == [3, "a"] and list(new_instance)[3] == 1.5
+
+
+def test_set_order(serialised_file):
+    from ...types.orderedset import OrderedSet
+    loaded = serialised_file.load("!!set {c: null, a: null, b: null}")
+    assert isinstance(loaded, OrderedSet)
+    assert list(loaded) == ['c', 'a', 'b']

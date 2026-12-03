@@ -15,6 +15,7 @@ from ._video import _VideoAsyncBoxDetector
 from ..base import Property
 from ..types.array import StateVector
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 
 
 class TensorFlowBoxObjectDetector(_VideoAsyncBoxDetector):
@@ -91,7 +92,7 @@ class TensorFlowBoxObjectDetector(_VideoAsyncBoxDetector):
         scores = output_dict['detection_scores']
 
         # Form detections
-        detections = set()
+        detections = OrderedSet()
         frame_height, frame_width, _ = frame.pixels.shape
         for box, class_, score in zip(boxes, classes, scores):
             metadata = {

@@ -3,11 +3,11 @@ import copy
 
 import numpy as np
 import pytest
-from ordered_set import OrderedSet
 
 from ..edge import Edge, DataPiece, Edges
 from ..node import Node, RepeaterNode, SensorNode, FusionNode, SensorFusionNode
 from ...types.track import Track
+from ...types.orderedset import OrderedSet
 from ...sensor.categorical import HMMSensor
 from ...models.measurement.categorical import MarkovianMeasurementModel
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \

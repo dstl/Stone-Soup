@@ -1,6 +1,7 @@
 from abc import abstractmethod
 
 from ..base import Base, Property
+from ..types.orderedset import OrderedSet
 from ..types.track import Track
 from ..types.update import Update
 
@@ -48,7 +49,8 @@ class Deleter(Base):
             Set of tracks proposed for deletion.
         """
 
-        tracks_to_delete = {track for track in tracks if self.check_for_deletion(track, **kwargs)}
+        tracks_to_delete = OrderedSet(
+            track for track in tracks if self.check_for_deletion(track, **kwargs))
 
         if self.delete_last_pred:
             for track in tracks_to_delete:

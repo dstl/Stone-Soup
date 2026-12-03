@@ -4,6 +4,7 @@ from ..types.hypothesis import SingleHypothesis
 from ..types.state import CategoricalState
 from ..types.track import Track
 from ..updater.categorical import HMMUpdater
+from ..types.orderedset import OrderedSet
 
 
 class SimpleCategoricalMeasurementInitiator(Initiator):
@@ -21,7 +22,7 @@ class SimpleCategoricalMeasurementInitiator(Initiator):
         detection to start-off a new track.
         """
 
-        tracks = set()
+        tracks = OrderedSet()
 
         for detection in detections:
             hypothesis = SingleHypothesis(prediction=self.prior_state, measurement=detection)

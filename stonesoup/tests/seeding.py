@@ -4,6 +4,8 @@ from contextlib import contextmanager
 
 import numpy as np
 
+from ..base import Base
+
 
 @contextmanager
 def assert_global_random_state_unchanged():
@@ -83,3 +85,41 @@ def check_seeding(factory, call, random_state_arg=True, check_different=True):
                 "random_state argument not used"
         assert _equal(run(2, 1), run(2, np.random.RandomState(1))), \
             "Integer random_state argument not equivalent to RandomState"
+
+
+@contextmanager
+def salted_hash(salt):
+    """Hash Stone Soup components and types (those hashed by identity) mixed with `salt`.
+
+    This changes the iteration order of (built-in) sets of them, as varies between runs, e.g. due
+    to memory layout.
+    """
+    assert '__hash__' not in Base.__dict__
+    Base.__hash__ = lambda self: hash((id(self), salt))
+    try:
+        yield
+    finally:
+        del Base.__hash__
+
+
+def check_set_order_independence(run, salts=(1, 2, 3)):
+    """Check result of `run` doesn't depend on iteration order of sets of Stone Soup objects.
+
+    `run` is called with Stone Soup objects hashed with different salts (see
+    :func:`salted_hash`), and so different set iteration orders, and the results compared. It
+    should be fully seeded, not using global random state, and create any components itself.
+
+    Parameters
+    ----------
+    run : callable
+        Takes no arguments, and returns a result comparable with
+        :func:`numpy.testing.assert_equal`.
+    salts : sequence of int
+        Salts to use.
+    """
+    results = []
+    for salt in salts:
+        with salted_hash(salt), assert_global_random_state_unchanged():
+            results.append(run())
+    for result in results[1:]:
+        assert _equal(results[0], result), "Result depends on set iteration order"

@@ -181,7 +181,6 @@ Data Association with Loopy Belief Propagation
 
 from datetime import datetime
 from datetime import timedelta
-from ordered_set import OrderedSet
 
 import numpy as np
 from scipy.stats import uniform
@@ -190,6 +189,7 @@ from scipy.stats import uniform
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \
                                                ConstantVelocity
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
+from stonesoup.types.orderedset import OrderedSet
 from stonesoup.types.detection import TrueDetection
 from stonesoup.types.detection import Clutter
 from stonesoup.models.measurement.linear import LinearGaussian

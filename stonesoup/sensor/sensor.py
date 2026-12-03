@@ -18,6 +18,7 @@ from ..models.clutter.clutter import ClutterModel
 from ..random import RandomMixIn, make_random_state
 from ..types.detection import TrueDetection, Detection, Clutter
 from ..types.groundtruth import GroundTruthState
+from ..types.orderedset import OrderedSet
 from ..types.state import ParticleState, State, StateVector
 
 if TYPE_CHECKING:
@@ -119,7 +120,7 @@ class SimpleSensor(RandomMixIn, Sensor, ABC):
                 noise_vectors_iter = iter([measurement_model.rvs(random_state=random_state,
                                                                  **kwargs)])
 
-        detections = set()
+        detections = OrderedSet()
         for truth in detectable_ground_truths:
             measurement_vector = measurement_model.function(truth, noise=False, **kwargs)
 
@@ -181,7 +182,7 @@ class SensorSuite(Sensor):
         Append additional metadata to each sensor's set of detections. Which keys are appended is
         dictated by :attr:`attributes_inform`."""
 
-        all_detections = set()
+        all_detections = OrderedSet()
 
         for sensor in self.sensors:
 

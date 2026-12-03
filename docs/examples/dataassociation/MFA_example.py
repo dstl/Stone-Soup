@@ -100,7 +100,7 @@ measurement_model = LinearGaussian(ndim_state=4, mapping=(0, 2),
 # ---------------------
 # Simulate two targets moving at near constant velocity, crossing each other.
 import datetime
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
 truths = OrderedSet()

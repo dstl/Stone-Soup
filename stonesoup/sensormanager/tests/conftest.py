@@ -2,9 +2,9 @@ import pytest
 
 import numpy as np
 from datetime import datetime, timedelta
-from ordered_set import OrderedSet
 
 from ...types.array import StateVector
+from ...types.orderedset import OrderedSet
 from ...types.state import GaussianState
 from ...types.track import Track
 from ...sensor.radar import RadarRotatingBearingRange

@@ -78,6 +78,12 @@ Numeric Types
 .. automodule:: stonesoup.types.numeric
     :show-inheritance:
 
+Ordered Set Type
+----------------
+
+.. automodule:: stonesoup.types.orderedset
+    :show-inheritance:
+
 Particle Types
 --------------
 

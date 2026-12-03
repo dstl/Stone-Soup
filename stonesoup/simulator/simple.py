@@ -2,7 +2,6 @@ import datetime
 from collections.abc import Sequence, Collection
 
 import numpy as np
-from ordered_set import OrderedSet
 from scipy.stats import multivariate_normal
 
 from ..base import Property
@@ -13,6 +12,7 @@ from ..reader import GroundTruthReader
 from ..types.detection import TrueDetection, Clutter
 from ..types.groundtruth import GroundTruthPath, GroundTruthState
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..types.state import GaussianState, State
 from ..types.array import StateVector
 from .base import DetectionSimulator, GroundTruthSimulator
@@ -198,8 +198,8 @@ class SimpleDetectionSimulator(RandomMixIn, DetectionSimulator):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.real_detections = set()
-        self.clutter_detections = set()
+        self.real_detections = OrderedSet()
+        self.clutter_detections = OrderedSet()
         self.index = 0
 
     @property
@@ -277,4 +277,4 @@ class DummyGroundTruthSimulator(GroundTruthSimulator):
     @BufferedGenerator.generator_method
     def groundtruth_paths_gen(self):
         for time in self.times:
-            yield time, set()
+            yield time, OrderedSet()

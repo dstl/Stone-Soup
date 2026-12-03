@@ -12,6 +12,7 @@ from stonesoup.tracker import Tracker
 from stonesoup.types.prediction import Prediction
 from stonesoup.types.update import Update
 from stonesoup.updater.particle import ParticleUpdater
+from stonesoup.types.orderedset import OrderedSet
 
 
 class _BaseExpectedLikelihoodParticleFilter(Tracker):
@@ -137,7 +138,7 @@ class SingleTargetExpectedLikelihoodParticleFilter(_BaseExpectedLikelihoodPartic
 
     @property
     def tracks(self):
-        return {self._track} if self._track else set()
+        return OrderedSet([self._track]) if self._track else OrderedSet()
 
     def __next__(self):
         time, detections = self._get_detections()
@@ -186,7 +187,7 @@ class MultiTargetExpectedLikelihoodParticleFilter(_BaseExpectedLikelihoodParticl
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._tracks = set()
+        self._tracks = OrderedSet()
 
     @property
     def tracks(self):
@@ -198,7 +199,7 @@ class MultiTargetExpectedLikelihoodParticleFilter(_BaseExpectedLikelihoodParticl
         # Perform data association
         associations = self.data_associator.associate(self.tracks, detections, time)
 
-        unassociated_detections = set(detections)
+        unassociated_detections = OrderedSet(detections)
         for track, multihypothesis in associations.items():
 
             # Update the track

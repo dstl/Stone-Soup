@@ -108,7 +108,7 @@ sensor2.clutter_model.distribution = sensor2.clutter_model.random_state.uniform
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \
     ConstantVelocity
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 
 # Generate transition model
 transition_model = CombinedLinearGaussianTransitionModel([ConstantVelocity(0.005),

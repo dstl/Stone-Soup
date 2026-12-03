@@ -49,6 +49,7 @@ from ..random import random_state_from_dict, random_state_to_dict
 from ..types.angle import Angle
 from ..types.array import Matrix, StateVector
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..sensor.sensor import Sensor
 from ..types.state import ParticleState
 
@@ -84,6 +85,12 @@ def init_typ(yaml):
     # deque
     yaml.representer.add_representer(deque, deque_to_yaml)
     yaml.constructor.add_constructor("!collections.deque", deque_from_yaml)
+
+    # OrderedSet
+    yaml.representer.add_representer(OrderedSet, ordered_set_to_yaml)
+    yaml.constructor.add_constructor(yaml_tag(OrderedSet), ordered_set_from_yaml)
+    # Load sets as OrderedSet, keeping order in file
+    yaml.constructor.add_constructor('tag:yaml.org,2002:set', set_from_yaml)
     # Probability
     yaml.representer.add_representer(Probability, probability_to_yaml)
     yaml.constructor.add_constructor(yaml_tag(Probability), probability_from_yaml)
@@ -321,3 +328,19 @@ def deque_from_yaml(constructor, node):
     """Convert YAML to collections.deque"""
     iterable, maxlen = constructor.construct_sequence(node, deep=True)
     return deque(iterable, maxlen)
+
+
+def ordered_set_to_yaml(representer, node):
+    """Convert OrderedSet to YAML, as sequence of elements"""
+    return representer.represent_sequence(yaml_tag(OrderedSet), list(node))
+
+
+def ordered_set_from_yaml(constructor, node):
+    """Convert YAML to OrderedSet"""
+    return OrderedSet(constructor.construct_sequence(node, deep=True))
+
+
+def set_from_yaml(constructor, node):
+    """Convert YAML set to OrderedSet, keeping the order in the file"""
+    return OrderedSet(constructor.construct_object(key_node, deep=True)
+                      for key_node, _ in node.value)

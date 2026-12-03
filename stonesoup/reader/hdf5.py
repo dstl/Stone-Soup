@@ -22,6 +22,7 @@ from .file import BinaryFileReader
 from ..base import Property
 from ..buffered_generator import BufferedGenerator
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 from ..types.groundtruth import GroundTruthPath, GroundTruthState
 
 
@@ -157,7 +158,7 @@ class HDF5GroundTruthReader(GroundTruthReader, _HDF5Reader):
     def groundtruth_paths_gen(self):
         with h5py.File(self.path, "r") as hdf5_file:
             groundtruth_dict = {}
-            updated_paths = set()
+            updated_paths = OrderedSet()
             previous_time = None
 
             time_values = hdf5_file[self.time_field]
@@ -169,7 +170,7 @@ class HDF5GroundTruthReader(GroundTruthReader, _HDF5Reader):
                 time = self._get_time(raw_time_val)
                 if previous_time is not None and previous_time != time:
                     yield previous_time, updated_paths
-                    updated_paths = set()
+                    updated_paths = OrderedSet()
                 previous_time = time
 
                 state = GroundTruthState(
@@ -212,7 +213,7 @@ class HDF5DetectionReader(DetectionReader, _HDF5Reader):
     @BufferedGenerator.generator_method
     def detections_gen(self):
         with h5py.File(self.path, "r") as hdf5_file:
-            detections = set()
+            detections = OrderedSet()
             previous_time = None
 
             time_values = hdf5_file[self.time_field]
@@ -224,7 +225,7 @@ class HDF5DetectionReader(DetectionReader, _HDF5Reader):
                 time = self._get_time(raw_time_val)
                 if previous_time is not None and previous_time != time:
                     yield previous_time, detections
-                    detections = set()
+                    detections = OrderedSet()
                 previous_time = time
 
                 detections.add(

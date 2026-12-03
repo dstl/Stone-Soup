@@ -5,6 +5,7 @@ from collections.abc import Sequence, Iterator
 from typing import Any
 
 from stonesoup.base import Base, Property, ImmutableMixIn
+from ..types.orderedset import OrderedSet
 
 
 class Action(Base, ImmutableMixIn):
@@ -170,7 +171,7 @@ class Actionable(Base, ABC):
         if start_timestamp is None:
             start_timestamp = self.timestamp
 
-        generators = set()
+        generators = OrderedSet()
         for name, property_ in self._actionable_properties.items():
             generators.add(property_.generator_cls(
                 owner=self,

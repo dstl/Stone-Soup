@@ -7,6 +7,7 @@ from ..random import RandomMixIn
 from ..types.state import State
 from . import FixedMovable
 from .action.move_position_action import CircleSamplePositionActionGenerator
+from ..types.orderedset import OrderedSet
 
 
 class _SampleActionableMovable(RandomMixIn, FixedMovable):
@@ -63,7 +64,7 @@ class _SampleActionableMovable(RandomMixIn, FixedMovable):
         if self.random_state is not None:
             # Shared, so random state continues across generators
             generator_kwargs['seed'] = self.random_state
-        generators = set()
+        generators = OrderedSet()
         generators.add(self.generator(
             owner=self,
             attribute="position",

@@ -6,6 +6,7 @@ from ..base import Property
 from ..predictor.composite import CompositePredictor
 from ..types.hypothesis import CompositeProbabilityHypothesis
 from ..types.multihypothesis import MultipleHypothesis
+from ..types.orderedset import OrderedSet
 
 
 class CompositeHypothesiser(Hypothesiser):
@@ -76,7 +77,7 @@ class CompositeHypothesiser(Hypothesiser):
         for sub_state_index, (sub_state, sub_hypothesiser) in enumerate(
                 zip(track[-1].sub_states, self.sub_hypothesisers)):
             # store all sub-detections produced from sub-state index i
-            sub_state_detections = set()
+            sub_state_detections = OrderedSet()
             # need way to get whole composite detections back from their i-th components
             # create dictionary, keyed by the i-th components, where the value is whole detection
             # will keep track of all detections that have an i-th component

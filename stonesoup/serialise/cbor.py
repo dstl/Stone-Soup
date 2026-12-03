@@ -62,6 +62,7 @@ from ..sensor.sensor import Sensor
 from ..types.angle import Angle
 from ..types.array import Matrix, StateVector
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..types.state import ParticleState
 from .yaml import get_class
 
@@ -163,6 +164,7 @@ class CBOR:
             datetime.datetime: self._encode_datetime,
             datetime.timedelta: _encode_timedelta,
             deque: _encode_deque,
+            OrderedSet: _encode_ordered_set,
             Probability: _encode_probability,
             np.random.RandomState: _encode_random_state,
             np.random.Generator: _encode_random_state,
@@ -183,6 +185,7 @@ class CBOR:
             type_name(datetime.datetime): datetime.datetime.fromisoformat,  # Naive
             type_name(datetime.timedelta): datetime.timedelta,
             type_name(deque): deque,
+            type_name(OrderedSet): OrderedSet,
             type_name(Path): Path,
             type_name(Probability): lambda log_value: Probability(log_value, log_value=True),
             **{name: lambda state, class_=class_: random_state_from_dict(class_, state)
@@ -203,8 +206,9 @@ class CBOR:
         self._semantic_decoders = {
             TAG_OBJECT: self._decode_object,
             TAG_MULTI_DIM_ARRAY: _decode_multi_dim_array,
-            # Avoid set contents being decoded as immutable (e.g. Track states as tuple)
-            TAG_SET: lambda value, immutable: frozenset(value) if immutable else set(value),
+            # Avoid set contents being decoded as immutable (e.g. Track states as tuple), and
+            # keep order of sets as stored
+            TAG_SET: lambda value, immutable: frozenset(value) if immutable else OrderedSet(value),
         }
         for tag, dtype in _TYPED_ARRAY_TAGS.items():
             self._semantic_decoders[tag] = (
@@ -505,6 +509,11 @@ def _encode_random_state(encoder, obj):
 @cbor2.shareable_encoder
 def _encode_deque(encoder, obj):
     _encode_object(encoder, type_name(deque), list(obj), obj.maxlen)
+
+
+@cbor2.shareable_encoder
+def _encode_ordered_set(encoder, obj):
+    _encode_object(encoder, type_name(OrderedSet), list(obj))
 
 
 def _json_object(value, immutable):

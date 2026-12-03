@@ -4,7 +4,6 @@ from enum import Enum
 
 import numpy as np
 from scipy.special import logsumexp
-from ordered_set import OrderedSet
 
 from ..sensor.sensor import Sensor
 
@@ -18,6 +17,7 @@ from ..proposal.simple import DynamicsProposal
 from ..random import RandomMixIn, resolve_random_state
 from ..sampler.particle import ParticleSampler
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..types.prediction import Prediction
 from ..types.state import GaussianState
 from ..sampler import Sampler

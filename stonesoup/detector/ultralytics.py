@@ -14,6 +14,7 @@ from ._video import _VideoAsyncBoxDetector
 from ..base import Property
 from ..types.array import StateVector
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 
 
 class UltralyticsBoxObjectDetector(_VideoAsyncBoxDetector):
@@ -66,7 +67,7 @@ class UltralyticsBoxObjectDetector(_VideoAsyncBoxDetector):
         names = result.names
 
         # Form detections
-        detections = set()
+        detections = OrderedSet()
         frame_height, frame_width = frame.pixels.shape[:2]
         for box in result.boxes:
             x0, y0, x1, y1 = box.xyxy[0].tolist()

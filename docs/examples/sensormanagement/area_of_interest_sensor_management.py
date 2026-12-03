@@ -218,7 +218,7 @@ data_associator = GNNWith2DAssignment(hypothesiser)
 # platform. These actions are taken before the sensor makes detections and the track
 # is updated.
 
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 from collections import defaultdict
 import copy
 from stonesoup.measures import Euclidean

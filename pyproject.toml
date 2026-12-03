@@ -22,7 +22,6 @@ requires-python = ">=3.11"
 dependencies = [
     "matplotlib",
     "numpy>=1.17",
-    "ordered-set",
     "plotly>=5.0",
     "pymap3d",
     "rtree",

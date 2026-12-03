@@ -7,6 +7,7 @@ import numpy as np
 
 from ..base import Base, Property
 from ..random import RandomMixIn
+from ..types.orderedset import OrderedSet
 
 if TYPE_CHECKING:
     from ..sensor.sensor import Sensor
@@ -29,10 +30,14 @@ class SensorManager(Base, ABC):
 
     """
     sensors: set['Sensor'] = Property(
-        default_factory=set, doc="The sensor(s) which the sensor manager is managing.")
+        default_factory=OrderedSet,
+        doc="The sensor(s) which the sensor manager is managing. For reproducible results, "
+            "this should be an ordered set, e.g. :class:`~.OrderedSet`.")
 
     platforms: set['Platform'] = Property(
-        default_factory=set, doc="The platform(s) which the sensor manager is managing.")
+        default_factory=OrderedSet,
+        doc="The platform(s) which the sensor manager is managing. For reproducible results, "
+            "this should be an ordered set, e.g. :class:`~.OrderedSet`.")
 
     reward_function: Callable = Property(
         default=None, doc="A function or class designed to work out the reward associated with an "

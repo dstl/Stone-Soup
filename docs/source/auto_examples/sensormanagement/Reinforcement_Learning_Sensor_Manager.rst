@@ -388,7 +388,7 @@ to select targets with a larger covariance (higher uncertainty).
     from abc import ABC
     import numpy as np
     import copy
-    from ordered_set import OrderedSet
+    from stonesoup.types.orderedset import OrderedSet
 
     from stonesoup.sensor.action.dwell_action import DwellActionsGenerator
     from stonesoup.functions import mod_bearing

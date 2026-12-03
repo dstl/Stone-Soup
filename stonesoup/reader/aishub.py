@@ -6,6 +6,7 @@ import numpy as np
 from .base import DetectionReader
 from .file import TextFileReader
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 from stonesoup.buffered_generator import BufferedGenerator
 
 
@@ -73,4 +74,4 @@ class JSON_AISDetectionReader(DetectionReader, TextFileReader):
                             np.array([[lon_value], [lat_value]],
                                      dtype=np.float32),
                             time_value, metadata=record)
-                yield time_value, {detect}
+                yield time_value, OrderedSet([detect])
