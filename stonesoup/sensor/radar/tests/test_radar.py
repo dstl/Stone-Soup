@@ -1239,6 +1239,99 @@ def test_is_visible_multiple_moving_obstacles(max_range):
     assert sensor.is_visible(StateVector([[-5], [0]]))
 
 
+@pytest.mark.parametrize('n_distant_obstacles', [0, 150])  # ray cast and STR tree
+@pytest.mark.parametrize('max_range', [np.inf, 50])
+def test_obstacles_updated_after_init(max_range, n_distant_obstacles):
+    # Obstacles replaced or modified after the sensor is created must be
+    # considered in visibility and in obstacle checks
+    shape = Shape(shape_data=np.array([[-1, 1, 1, -1], [-1, -1, 1, 1]]))
+    distant_obstacles = {Obstacle(states=State(StateVector([[-100 - 3*n], [100]])),
+                                  position_mapping=(0, 1), shape=shape)
+                         for n in range(n_distant_obstacles)}
+    blocking_obstacle = Obstacle(states=State(StateVector([[2.5], [0]])),
+                                 position_mapping=(0, 1), shape=shape)
+    sensor = RadarBearingRange(ndim_state=2,
+                               position_mapping=(0, 1),
+                               noise_covar=np.diag([np.radians(1)**2, 1]),
+                               position=StateVector([[0], [0]]),
+                               obstacles=set(distant_obstacles),
+                               max_range=max_range)
+    target = StateVector([[5], [0]])
+    in_obstacle_state = StateVector([[2.5], [0]])
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Replacing the obstacles
+    sensor.obstacles = distant_obstacles | {blocking_obstacle}
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    sensor.obstacles = set(distant_obstacles)
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Adding and removing obstacles by reassignment
+    sensor.obstacles = sensor.obstacles | {blocking_obstacle}
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    sensor.obstacles = sensor.obstacles - {blocking_obstacle}
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Modifying the set in place is picked up once it is reassigned
+    sensor.obstacles.add(blocking_obstacle)
+    sensor.obstacles = sensor.obstacles
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    # Removing all obstacles
+    sensor.obstacles = None
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+
+@pytest.mark.parametrize('n_obstacles', [10, 150])  # ray cast and STR tree
+def test_obstacle_cache_not_rebuilt_when_obstacles_unchanged(n_obstacles):
+    # The cached obstacle data should be reused, rather than rebuilt, when
+    # the obstacles have not changed since the cache was last built
+    shape = Shape(shape_data=np.array([[-1, 1, 1, -1], [-1, -1, 1, 1]]))
+    obstacles = {Obstacle(states=State(StateVector([[-100 - 3*n], [100]])),
+                          position_mapping=(0, 1), shape=shape)
+                 for n in range(n_obstacles)}
+    sensor = RadarBearingRange(ndim_state=2,
+                               position_mapping=(0, 1),
+                               noise_covar=np.diag([np.radians(1)**2, 1]),
+                               position=StateVector([[0], [0]]),
+                               obstacles=obstacles)
+    target = StateVector([[5], [0]])
+    assert sensor.is_visible(target)
+
+    all_verts = sensor._all_verts
+    all_rel_edges = sensor._all_rel_edges
+    obstacle_tree = sensor._cached_obstacle_tree
+    if n_obstacles > 100:
+        assert obstacle_tree is not None
+
+    def assert_cache_reused():
+        assert sensor._all_verts is all_verts
+        assert sensor._all_rel_edges is all_rel_edges
+        assert sensor._cached_obstacle_tree is obstacle_tree
+
+    # Repeated calls with unchanged obstacles reuse the cache
+    sensor._update_obstacle_cache()
+    assert_cache_reused()
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(target)
+    assert_cache_reused()
+
+    # Assigning new obstacles does rebuild the cache
+    sensor.obstacles = obstacles
+    assert sensor.is_visible(target)
+    assert sensor._all_verts is not all_verts and sensor._all_verts == all_verts
+    assert sensor._all_rel_edges is not all_rel_edges and sensor._all_rel_edges == all_rel_edges
+
+
 def test_aesaradar_seeding():
     from ....tests.seeding import check_seeding
     # Target at range where detection probability is ~0.5, so detection is random
