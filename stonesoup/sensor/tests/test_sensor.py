@@ -5,14 +5,18 @@ import pytest
 
 from ...models.measurement.linear import LinearGaussian
 from ...models.measurement.nonlinear import CartesianToBearingRange, \
-    CartesianToElevationBearingRange
+    CartesianToElevationBearingRange, Cartesian2DToBearing, CartesianToElevationBearing, \
+    CartesianToBearingRangeRate2D, CartesianToElevationRateBearingRateRangeRate
 from ...movable import FixedMovable
 from ..radar.radar import RadarElevationBearingRangeRate, RadarBearingRange, \
     RadarElevationBearingRange
 from ...platform import FixedPlatform
 from ...types.groundtruth import GroundTruthPath, GroundTruthState
 from ..base import PlatformMountable
-from ..sensor import Sensor, SensorSuite, SimpleSensor
+from ..sensor import Sensor, SensorSuite, SimpleSensor, Generic2DSensor, Generic3DSensor, \
+    ProbabilityOfDetectionSensor
+from ..detection_probability import ConstantDetectionProbability, \
+    ExponentialDecayDetectionProbability
 from ...types.array import StateVector, CovarianceMatrix
 from ...types.state import State
 from ...tests.seeding import check_seeding
@@ -269,3 +273,128 @@ def test_simple_sensor_seeding():
             position=StateVector([0, 0]), seed=seed),
         lambda sensor, random_state: next(iter(
             sensor.measure({truth}, random_state=random_state))).state_vector)
+
+
+@pytest.mark.parametrize("measurement_model_class", [CartesianToBearingRange, LinearGaussian,
+                                                     Cartesian2DToBearing])
+def test_generic_sensor_2d(measurement_model_class):
+    sensor = Generic2DSensor(measurement_model_class=measurement_model_class,
+                             ndim_state=4,
+                             position_mapping=(0, 2),
+                             noise_covar=np.diag([1, 1]),
+                             min_range=10,
+                             max_range=100,
+                             fov_angle=np.pi/6)
+    measurement_model = sensor.measurement_model
+    assert isinstance(measurement_model, measurement_model_class)
+    assert measurement_model.ndim_state == 4
+    assert measurement_model.mapping == (0, 2)
+    assert np.all(measurement_model.noise_covar == np.diag([1, 1]))
+
+    target_short = State([1, 0, 0, 0])
+    target_long = State([101, 0, 0, 0])
+    target_left = State([0, 0, 50, 0])
+    target_right = State([0, 0, -50, 0])
+    target_centre = State([50, 0, 0, 0])
+
+    assert not sensor.is_detectable(target_short)
+    assert not sensor.is_detectable(target_long)
+    assert not sensor.is_detectable(target_left)
+    assert not sensor.is_detectable(target_right)
+    assert sensor.is_detectable(target_centre)
+
+
+@pytest.mark.parametrize("measurement_model_class", [CartesianToElevationBearingRange,
+                                                     LinearGaussian,
+                                                     CartesianToElevationBearing])
+def test_generic_sensor_3d(measurement_model_class):
+    sensor = Generic3DSensor(measurement_model_class=measurement_model_class,
+                             ndim_state=6,
+                             position_mapping=(0, 2, 4),
+                             noise_covar=np.diag([1, 1, 1]),
+                             min_range=10,
+                             max_range=100,
+                             fov_angle=np.pi/6,
+                             vertical_extent=np.pi/6)
+    measurement_model = sensor.measurement_model
+    assert isinstance(measurement_model, measurement_model_class)
+    assert measurement_model.ndim_state == 6
+    assert measurement_model.mapping == (0, 2, 4)
+    assert np.all(measurement_model.noise_covar == np.diag([1, 1, 1]))
+
+    target_short = State([1, 0, 0, 0, 0, 0])
+    target_long = State([101, 0, 0, 0, 0, 0])
+    target_left = State([0, 0, 50, 0, 0, 0])
+    target_right = State([0, 0, -50, 0, 0, 0])
+    target_up = State([0, 0, 0, 0, 50, 0])
+    target_down = State([0, 0, 0, 0, -50, 0])
+    target_centre = State([50, 0, 0, 0, 0, 0])
+
+    assert not sensor.is_detectable(target_short)
+    assert not sensor.is_detectable(target_long)
+    assert not sensor.is_detectable(target_left)
+    assert not sensor.is_detectable(target_right)
+    assert not sensor.is_detectable(target_up)
+    assert not sensor.is_detectable(target_down)
+    assert sensor.is_detectable(target_centre)
+
+
+@pytest.mark.parametrize("measurement_model_class", [CartesianToBearingRangeRate2D,
+                                                     LinearGaussian])
+def test_generic_sensor_2d_velocity(measurement_model_class):
+    sensor = Generic2DSensor(measurement_model_class=measurement_model_class,
+                             ndim_state=4,
+                             position_mapping=(0, 2),
+                             velocity_mapping=(1, 3),
+                             noise_covar=np.diag([1, 1, 1, 1]))
+    measurement_model = sensor.measurement_model
+    if isinstance(measurement_model, LinearGaussian):
+        assert measurement_model.mapping == (0, 2, 1, 3)
+    else:
+        assert measurement_model.mapping == (0, 2)
+        assert measurement_model.velocity_mapping == (1, 3)
+
+
+@pytest.mark.parametrize("measurement_model_class", [CartesianToElevationRateBearingRateRangeRate,
+                                                     LinearGaussian])
+def test_generic_sensor_3d_velocity(measurement_model_class):
+    sensor = Generic3DSensor(measurement_model_class=measurement_model_class,
+                             ndim_state=6,
+                             position_mapping=(0, 2, 4),
+                             velocity_mapping=(1, 3, 5),
+                             noise_covar=np.diag([1, 1, 1, 1, 1, 1]))
+    measurement_model = sensor.measurement_model
+    if isinstance(measurement_model, LinearGaussian):
+        assert measurement_model.mapping == (0, 2, 4, 1, 3, 5)
+    else:
+        assert measurement_model.mapping == (0, 2, 4)
+        assert measurement_model.velocity_mapping == (1, 3, 5)
+
+
+@pytest.mark.parametrize("detection_probability_model", (
+        [ConstantDetectionProbability(p_d=0.5)],
+        [ExponentialDecayDetectionProbability(decay_rate=10)],
+        [ConstantDetectionProbability(p_d=0.5),
+         ExponentialDecayDetectionProbability(decay_rate=10)],
+        []))
+def test_probability_detection_sensor(detection_probability_model):
+    state = State([10, 0])
+    sensor_kwargs = dict(measurement_model_class=CartesianToBearingRange,
+                         ndim_state=2,
+                         position_mapping=(0, 1),
+                         noise_covar=np.diag([1, 1]))
+    if detection_probability_model:
+        sensor_kwargs["detection_probability_models"] = detection_probability_model
+    sensor = ProbabilityOfDetectionSensor(**sensor_kwargs)
+    p_d = 1
+    for model in detection_probability_model:
+        p_d *= model(state, sensor.create_measurement_model(check_visibility=True))
+
+    for i in range(10):
+        random_state = np.random.RandomState(seed=i)
+        random_state_2 = np.random.RandomState(seed=i)
+        dets = sensor.measure({state}, noise=False, random_state=random_state)
+        if random_state_2.random() > p_d:
+            assert not dets
+        else:
+            assert dets

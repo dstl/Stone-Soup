@@ -2,12 +2,11 @@ import numpy as np
 
 from ..base import Property
 from ..models.measurement.nonlinear import CartesianToElevationBearing
-from ..sensor.sensor import SimpleSensor
+from ..sensor.sensor import Generic3DSensor
 from ..types.array import CovarianceMatrix
-from ..types.groundtruth import GroundTruthState
 
 
-class PassiveElevationBearing(SimpleSensor):
+class PassiveElevationBearing(Generic3DSensor):
     """A simple passive sensor that generates measurements of targets, using a
     :class:`~.CartesianToElevationBearing` model, relative to its position.
 
@@ -17,6 +16,7 @@ class PassiveElevationBearing(SimpleSensor):
 
     """
 
+    measurement_model_class = CartesianToElevationBearing
     ndim_state: int = Property(
         doc="Number of state dimensions. This is utilised by (and follows in\
             format) the underlying :class:`~.CartesianToElevationBearing`\
@@ -30,13 +30,5 @@ class PassiveElevationBearing(SimpleSensor):
             :class:`~.CartesianToElevationBearing` model")
 
     @property
-    def measurement_model(self):
-        return CartesianToElevationBearing(
-            ndim_state=self.ndim_state,
-            mapping=self.mapping,
-            noise_covar=self.noise_covar,
-            translation_offset=self.position,
-            rotation_offset=self.orientation)
-
-    def is_detectable(self, state: GroundTruthState, measurement_model=None) -> bool:
-        return True
+    def position_mapping(self):
+        return self.mapping
