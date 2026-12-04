@@ -605,6 +605,33 @@ class ProbabilityOfDetectionSensor(Generic2DSensor):
             "detection of a given target"
     )
 
+    def get_pd(self, state: State, measurement_model=None, **kwargs) -> np.ndarray:
+        """Method to calculate the probability of the sensor detecting the input state.
+
+        Parameters
+        ----------
+        state : State
+            The state to calculate the probability of detection for
+        measurement_model : MeasurementModel, optional
+            The measurement model to use for the calculation, by default None
+
+        Returns
+        -------
+        np.ndarray
+            The probability of detecting the state
+        """
+        measurement_model = self.create_measurement_model(measurement_model=measurement_model,
+                                                          check_visibility=True)
+        nstates = state.state_vector.shape[1]
+
+        p_d = np.ones(nstates)
+        for detection_probability_model in self.detection_probability_models:
+            p_d *= detection_probability_model(state, measurement_model=measurement_model,
+                                               **kwargs)
+            if np.all(p_d) == 0:
+                return p_d
+        return p_d
+
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
                 random_state=None, **kwargs) -> set[TrueDetection]:
         if self.timestamp is None:
@@ -614,7 +641,6 @@ class ProbabilityOfDetectionSensor(Generic2DSensor):
                 return OrderedSet()
 
         measurement_model = self.measurement_model
-        p_d_measurement_model = self.create_measurement_model(check_visibility=True)
 
         detectable_ground_truths = [truth for truth in ground_truths
                                     if self.is_detectable(truth, measurement_model)]
@@ -631,14 +657,8 @@ class ProbabilityOfDetectionSensor(Generic2DSensor):
 
         detections = OrderedSet()
         for truth in detectable_ground_truths:
-            p_d = 1
-            for detection_probability_model in self.detection_probability_models:
-                p_d *= detection_probability_model(truth, measurement_model=p_d_measurement_model,
-                                                   **kwargs)
-                if p_d == 0:
-                    break
 
-            if random_state.random() > p_d:
+            if random_state.random() > self.get_pd(truth, measurement_model, **kwargs):
                 continue
 
             measurement_vector = measurement_model.function(truth, noise=False, **kwargs)

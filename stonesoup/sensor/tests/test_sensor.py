@@ -371,13 +371,13 @@ def test_generic_sensor_3d_velocity(measurement_model_class):
         assert measurement_model.velocity_mapping == (1, 3, 5)
 
 
-@pytest.mark.parametrize("detection_probability_model", (
-        [ConstantDetectionProbability(p_d=0.5)],
-        [ExponentialDecayDetectionProbability(decay_rate=10)],
-        [ConstantDetectionProbability(p_d=0.5),
-         ExponentialDecayDetectionProbability(decay_rate=10)],
-        []))
-def test_probability_detection_sensor(detection_probability_model):
+@pytest.mark.parametrize(("detection_probability_model", "p_d"), (
+        ([ConstantDetectionProbability(p_d=0.5)], 0.5),
+        ([ExponentialDecayDetectionProbability(decay_rate=10)], 1/np.e),
+        ([ConstantDetectionProbability(p_d=0.5),
+          ExponentialDecayDetectionProbability(decay_rate=10)], 0.5/np.e),
+        ([], 1.)))
+def test_probability_detection_sensor(detection_probability_model, p_d):
     state = State([10, 0])
     sensor_kwargs = dict(measurement_model_class=CartesianToBearingRange,
                          ndim_state=2,
@@ -386,10 +386,8 @@ def test_probability_detection_sensor(detection_probability_model):
     if detection_probability_model:
         sensor_kwargs["detection_probability_models"] = detection_probability_model
     sensor = ProbabilityOfDetectionSensor(**sensor_kwargs)
-    p_d = 1
-    for model in detection_probability_model:
-        p_d *= model(state, sensor.create_measurement_model(check_visibility=True))
 
+    assert sensor.get_pd(state) == p_d
     for i in range(10):
         random_state = np.random.RandomState(seed=i)
         random_state_2 = np.random.RandomState(seed=i)
