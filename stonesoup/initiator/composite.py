@@ -83,7 +83,8 @@ class CompositeUpdateInitiator(Initiator):
 
             if relevant_detections:
 
-                sub_tracks = sub_initiator.initiate(sub_state_detections, timestamp=timestamp)
+                sub_tracks = sub_initiator.initiate(
+                    sub_state_detections, timestamp=timestamp, **kwargs)
 
                 while sub_tracks:
 

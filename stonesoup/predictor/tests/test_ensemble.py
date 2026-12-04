@@ -41,3 +41,20 @@ def test_ensemble():
     assert np.allclose(prediction.state_vector, eval_ensemble)
     assert np.allclose(prediction.covar, eval_cov)
     assert prediction.timestamp == new_timestamp
+
+
+def test_ensemble_predictor_seeding():
+    from ...tests.seeding import check_seeding
+    timestamp = datetime.datetime(2026, 1, 1)
+    prior = EnsembleState.from_gaussian_state(
+        GaussianState(StateVector([0, 1]), CovarianceMatrix(np.diag([1, 0.1])),
+                      timestamp=timestamp),
+        20, random_state=np.random.default_rng(1))
+
+    # Predictor isn't seeded (doesn't draw itself), but passes random state argument on to its
+    # transition model
+    check_seeding(
+        lambda seed: EnsemblePredictor(ConstantVelocity(0.1, seed=seed)),
+        lambda predictor, random_state: predictor.predict(
+            prior, timestamp=timestamp + datetime.timedelta(seconds=1),
+            random_state=random_state).state_vector)

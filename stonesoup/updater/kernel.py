@@ -39,7 +39,7 @@ class AdaptiveKernelKalmanUpdater(RandomMixIn, Updater):
             state_prediction,
             state_vector=new_state_vector)
 
-    def update(self, hypothesis, random_state=None, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         r"""The adaptive kernel Kalman update method. Given a hypothesised association between
         a predicted state or predicted measurement and an actual measurement,
         calculate the posterior state.
@@ -50,10 +50,13 @@ class AdaptiveKernelKalmanUpdater(RandomMixIn, Updater):
             the prediction-measurement association hypothesis. This hypothesis
             may carry a predicted measurement, or a predicted state. In the
             latter case a predicted measurement will be calculated.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used to generate new proposal particles, and passed to
             :meth:`predict_measurement`. Default `None`, where the updater's own random state is
             used to generate proposal particles (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
         **kwargs : various
             These are passed to :meth:`predict_measurement`
 
@@ -64,9 +67,8 @@ class AdaptiveKernelKalmanUpdater(RandomMixIn, Updater):
             covariance :math:`P_{x|x}`
         """
 
-        rng = self._get_random_state(random_state)
-        if random_state is not None:
-            kwargs['random_state'] = rng
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         # Get the predicted state out of the hypothesis
         predicted_state = hypothesis.prediction

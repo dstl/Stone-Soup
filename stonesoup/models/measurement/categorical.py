@@ -89,7 +89,7 @@ class MarkovianMeasurementModel(MeasurementModel):
         """Assumes that all elements of the state space are considered."""
         return np.arange(self.ndim_state)
 
-    def rvs(self):
+    def rvs(self, *args, **kwargs):
         raise NotImplementedError
 
     def pdf(self):

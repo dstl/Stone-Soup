@@ -306,7 +306,7 @@ class PathBasedPlatform(MovingPlatform):
             kwargs["transition_model"] = None
         super().__init__(*args, **kwargs)
 
-    def move(self, timestamp: datetime):
+    def move(self, timestamp: datetime, **kwargs):
         self.states.append(interpolate_state_mutable_sequence(self.path, [timestamp]))
 
 

@@ -90,8 +90,11 @@ class CombinedReversibleGaussianMeasurementModel(ReversibleModel, GaussianModel,
             *(model.covar(**kwargs) for model in self.model_list)
         ).view(CovarianceMatrix)
 
-    def rvs(self, num_samples=1, **kwargs) -> Union[StateVector, StateVectors]:
-        rvs_vectors = np.vstack([model.rvs(num_samples, **kwargs)
+    def rvs(self, num_samples=1, random_state=None, default_random_state=None,
+            **kwargs) -> Union[StateVector, StateVectors]:
+        # Unseeded sub-models inherit this model's random state (or that inherited by it)
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        rvs_vectors = np.vstack([model.rvs(num_samples, **random_kwargs, **kwargs)
                                  for model in self.model_list])
         if num_samples == 1:
             return rvs_vectors.view(StateVector)

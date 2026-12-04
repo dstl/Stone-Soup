@@ -62,7 +62,8 @@ class MCMCRegulariser(RandomMixIn, Regulariser):
         else:
             return prior
 
-    def regularise(self, prior, posterior, random_state=None, **kwargs):
+    def regularise(self, prior, posterior, random_state=None, default_random_state=None,
+                   **kwargs):
         """Regularise the particles
 
         Parameters
@@ -71,9 +72,12 @@ class MCMCRegulariser(RandomMixIn, Regulariser):
             prior particle distribution.
         posterior : :class:`~.ParticleState` type
             posterior particle distribution.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the particle moves and acceptance step. Default `None`, where
             the regulariser's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the regulariser is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -92,7 +96,7 @@ class MCMCRegulariser(RandomMixIn, Regulariser):
         detections = OrderedSet(hypothesis.measurement for hypothesis in hypotheses if hypothesis)
 
         if detections:
-            random_state = self._get_random_state(random_state)
+            random_state = self._get_random_state(random_state, default_random_state)
             ndim = prior.state_vector.shape[0]
             nparticles = len(posterior)
 

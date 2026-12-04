@@ -101,12 +101,10 @@ def test_optuna_manager_seeding():
             dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
         sensor.timestamp = time_start
         # Constant reward, so chosen action depends on sampled trials
-        return OptunaSensorManager({sensor}, reward_function=lambda *args: 0.,
+        return OptunaSensorManager({sensor}, reward_function=lambda *args, **kwargs: 0.,
                                    n_trials=5, timeout=None, seed=seed)
 
     def call(sensor_manager, random_state):
-        from ...random import make_random_state
-        random_state = random_state if random_state is None else make_random_state(random_state)
         targets = []
         for step in range(1, 4):
             timestamp = time_start + timedelta(seconds=step)
@@ -119,6 +117,21 @@ def test_optuna_manager_seeding():
         return targets
 
     check_seeding(factory, call)
+
+
+def test_optuna_manager_reward_inherits_random_state():
+    from datetime import datetime
+    from .test_sensormanager import _RandomReward, _seeding_dwell_targets, _seeding_sensor
+    from ...tests.seeding import check_seeding
+    time_start = datetime(2026, 1, 1)
+
+    # Reward function unseeded, so must use the sensor manager's random state
+    check_seeding(
+        lambda seed: OptunaSensorManager(
+            {_seeding_sensor(time_start)}, reward_function=_RandomReward(), n_trials=5,
+            timeout=None, seed=seed),
+        lambda sensor_manager, random_state: _seeding_dwell_targets(
+            sensor_manager, time_start, random_state))
 
 
 def test_optuna_manager_requires_limit():

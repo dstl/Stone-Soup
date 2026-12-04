@@ -5,7 +5,7 @@ from functools import partial
 import numpy as np
 
 from ..base import Property
-from ..random import RandomMixIn, make_random_state
+from ..random import RandomMixIn
 from ..functions import (gauss2sigma, unscented_transform, cub_points_and_tf)
 from ..models.base import LinearModel
 from ..models.transition.base import TransitionModel
@@ -347,7 +347,7 @@ class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
         default=5, doc="order of SIR (orders 1, 3, 5 are currently supported)"
     )
 
-    def smooth(self, track, random_state=None, **kwargs):
+    def smooth(self, track, random_state=None, default_random_state=None, **kwargs):
         """
         Perform the backward recursion to smooth the track.
 
@@ -355,21 +355,24 @@ class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
         ----------
         track : :class:`~.Track`
             The input track.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for stochastic integration. Default `None`, where the smoother's
             own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the smoother is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
          : :class:`~.Track`
             Shallow copy of input track with smoothed states
         """
-        if random_state is not None:
-            # Single random state, used for all states
-            kwargs['random_state'] = make_random_state(random_state)
-        return super().smooth(track, **kwargs)
+        # Single random state, used for all states
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        return super().smooth(track, **random_kwargs, **kwargs)
 
-    def _smooth_gain(self, state, prediction, time_interval, random_state=None, **kwargs):
+    def _smooth_gain(self, state, prediction, time_interval, random_state=None,
+                     default_random_state=None, **kwargs):
         """Calculate the smoothing gain
 
         Parameters
@@ -389,7 +392,7 @@ class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
         """
 
         # - initialisation
-        rng = self._get_random_state(random_state)
+        rng = self._get_random_state(random_state, default_random_state)
         predMean = prediction.mean
         filtMean = state.mean
         filtVar = state.covar

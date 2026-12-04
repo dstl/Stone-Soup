@@ -15,7 +15,7 @@ from .base import PlatformMountable
 from ..sensormanager.action import Actionable
 from ..base import Property
 from ..models.clutter.clutter import ClutterModel
-from ..random import RandomMixIn, make_random_state
+from ..random import RandomMixIn
 from ..types.detection import TrueDetection, Detection, Clutter
 from ..types.groundtruth import GroundTruthState
 from ..types.orderedset import OrderedSet
@@ -97,28 +97,21 @@ class SimpleSensor(RandomMixIn, Sensor, ABC):
             "The clutter is simulated according to the provided distribution.")
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
-                random_state=None, **kwargs) -> set[Detection]:
+                random_state=None, default_random_state=None, **kwargs) -> set[Detection]:
 
         measurement_model = self.measurement_model
-        if random_state is not None:
-            # Single random state, shared with sub-components
-            random_state = make_random_state(random_state)
-        # Only random state argument (not sensor's own) passed to clutter model
-        clutter_kwargs = {'random_state': random_state} if random_state is not None else {}
+        # Sensor's random state passed on to measurement and clutter models (see stonesoup.random)
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
 
         detectable_ground_truths = [truth for truth in ground_truths
                                     if self.is_detectable(truth, measurement_model)]
 
         if noise is True:
-            # Sensor's random state (if set) passed on, taking precedence over model's own
-            random_state = random_state if random_state is not None else self.random_state
             if len(detectable_ground_truths) > 1:
                 noise_vectors_iter = iter(measurement_model.rvs(len(detectable_ground_truths),
-                                                                random_state=random_state,
-                                                                **kwargs))
+                                                                **random_kwargs, **kwargs))
             else:
-                noise_vectors_iter = iter([measurement_model.rvs(random_state=random_state,
-                                                                 **kwargs)])
+                noise_vectors_iter = iter([measurement_model.rvs(**random_kwargs, **kwargs)])
 
         detections = OrderedSet()
         for truth in detectable_ground_truths:
@@ -140,7 +133,7 @@ class SimpleSensor(RandomMixIn, Sensor, ABC):
 
         # Generate clutter at this time step
         if self.clutter_model is not None:
-            clutter = self.clutter_model.function(ground_truths, **clutter_kwargs)
+            clutter = self.clutter_model.function(ground_truths, **random_kwargs)
             detectable_clutter = [cltr for cltr in clutter
                                   if self.is_detectable(cltr, measurement_model)]
             for clutter in detectable_clutter:

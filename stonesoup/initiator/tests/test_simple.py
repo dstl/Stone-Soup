@@ -687,3 +687,28 @@ def test_sampling_initiator_seeding(initiator_class, size_property):
     # Prior state sampled on construction
     check_seeding(factory, lambda initiator, _: initiator.prior_state.state_vector,
                   random_state_arg=False)
+
+
+def test_multi_measurement_passes_kwargs():
+    from unittest import mock
+    measurement_initiator = create_multi_measurement_initiator(MultiMeasurementInitiator)
+    random_state = np.random.RandomState(1)
+    timestamp = datetime.datetime(2026, 1, 1)
+    detections = {Detection(np.array([[5], [2]]), timestamp)}
+    later = timestamp + datetime.timedelta(seconds=10)
+    later_detections = {Detection(np.array([[5], [3]]), later)}
+
+    data_associator = measurement_initiator.data_associator
+    with mock.patch.object(measurement_initiator.initiator, 'initiate',
+                           wraps=measurement_initiator.initiator.initiate) as initiate, \
+            mock.patch.object(data_associator, 'associate',
+                              wraps=data_associator.associate) as associate, \
+            mock.patch.object(measurement_initiator.updater, 'update',
+                              wraps=measurement_initiator.updater.update) as update:
+        measurement_initiator.initiate(detections, timestamp, random_state=random_state)
+        measurement_initiator.initiate(later_detections, later, random_state=random_state)
+    # e.g. so random state reaches a particle updater, or sampling initiator
+    for method in (initiate, associate, update):
+        assert method.called
+        assert all(call.kwargs.get('random_state') is random_state
+                   for call in method.call_args_list)

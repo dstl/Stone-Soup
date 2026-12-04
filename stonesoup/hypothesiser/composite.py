@@ -38,7 +38,7 @@ class CompositeHypothesiser(Hypothesiser):
             sub_predictors.append(sub_hypothesiser.predictor)
         self.predictor = CompositePredictor(sub_predictors)
 
-    def hypothesise(self, track, detections, timestamp):
+    def hypothesise(self, track, detections, timestamp, **kwargs):
         """Evaluate and return all track association hypotheses.
 
         For a given track and a set of N available detections, return a MultipleHypothesis object
@@ -55,6 +55,9 @@ class CompositeHypothesiser(Hypothesiser):
             A timestamp used when evaluating the state and measurement predictions. Note that if a
             given detection has a non empty timestamp, then prediction will be performed according
             to the timestamp of the detection.
+        **kwargs
+            Passed to the :attr:`predictor` and :attr:`sub_hypothesisers` (e.g. ``random_state``,
+            see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -66,7 +69,7 @@ class CompositeHypothesiser(Hypothesiser):
         all_hypotheses = list()
 
         # Common state & measurement prediction
-        prediction = self.predictor.predict(track, timestamp=timestamp)
+        prediction = self.predictor.predict(track, timestamp=timestamp, **kwargs)
 
         null_sub_hypotheses = list()
 
@@ -93,7 +96,7 @@ class CompositeHypothesiser(Hypothesiser):
 
             # get all hypotheses for the i-th component, considering i-th component of track state
             sub_hypotheses = sub_hypothesiser.hypothesise(sub_state, sub_state_detections,
-                                                          timestamp=timestamp)
+                                                          timestamp=timestamp, **kwargs)
             # get the set of single hypotheses back
             sub_hypotheses = sub_hypotheses.single_hypotheses
 

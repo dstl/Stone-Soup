@@ -94,11 +94,11 @@ def test_multi_model():
 
 
 def _seeding_models():
-    # Models seeded, so only predictor's own random state is otherwise used
+    # Models unseeded, so (as checked) their noise must be driven by the predictor's random state
     return [CombinedLinearGaussianTransitionModel(
-                (ConstantVelocity(0.1), ConstantVelocity(0.1)), seed=10),
+                (ConstantVelocity(0.1), ConstantVelocity(0.1))),
             CombinedLinearGaussianTransitionModel(
-                (ConstantVelocity(1), ConstantVelocity(1)), seed=11)]
+                (ConstantVelocity(1), ConstantVelocity(1)))]
 
 
 def test_multi_model_seeding():

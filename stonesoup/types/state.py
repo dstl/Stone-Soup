@@ -777,7 +777,7 @@ class ParticleState(State):
             The GaussianState used to create the new ParticleState.
         num_vectors : int
             The number of desired column vectors present in the particle.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where NumPy's global random state is used (see
             :mod:`stonesoup.random`).
 
@@ -812,7 +812,7 @@ class ParticleState(State):
         num_vectors : int
             The number of desired column vectors present in the particles,
             or the number of "samples".
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where NumPy's global random state is used (see
             :mod:`stonesoup.random`).
 
@@ -1139,7 +1139,7 @@ class EnsembleState(State):
             The GaussianState used to create the new EnsembleState.
         num_vectors : int
             The number of desired column vectors present in the ensemble.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where NumPy's global random state is used (see
             :mod:`stonesoup.random`).
 
@@ -1174,7 +1174,7 @@ class EnsembleState(State):
         num_vectors : int
             The number of desired column vectors present in the ensemble,
             or the number of "samples".
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state to use. Default `None`, where NumPy's global random state is used (see
             :mod:`stonesoup.random`).
 

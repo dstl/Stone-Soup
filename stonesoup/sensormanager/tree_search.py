@@ -137,10 +137,10 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
-        random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state used to select configurations to simulate (and for any rollout).
-            Default `None`, where the sensor manager's own random state is used (see
-            :mod:`stonesoup.random`).
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used to select configurations to simulate (and for any rollout), and
+            passed to the reward function (overriding its seed). Default `None`, where the sensor
+            manager's own random state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -148,7 +148,7 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             The pairs of :class:`~.Sensor`: [:class:`~.Action`] selected
         """
 
-        rng = self._get_random_state(random_state)
+        rng, random_kwargs = self._get_random_kwargs(random_state)
 
         nodes = [{'Child_IDs': [],
                   'sensors': self.actionables,
@@ -218,7 +218,7 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
                 selected_config = copy.deepcopy(nodes[node_indx]['configs'].pop(config_indx))
 
                 reward, future_reward, updates = self.simulate_action(
-                    nodes[-1], nodes[node_indx], random_state=rng)
+                    nodes[-1], nodes[node_indx], **random_kwargs)
 
                 nodes[-1]['tracks'] = updates
                 nodes[-1]['reward'] = reward  # store immediate reward as 'reward'
@@ -279,7 +279,8 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
 
         return [nodes[0]['Child_IDs'][max_indx]]
 
-    def simulate_action(self, node, parent_node, random_state=None):
+    def simulate_action(self, node, parent_node, random_state=None,
+                        default_random_state=None):
         """Simulates the expected reward that would be received by executing
         the candidate action.
 
@@ -289,14 +290,19 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             Node of the candidate action.
         parent_node : dict
             Parent of :obj:`node`.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
-            Random state for any random simulation. Default `None`, where the sensor manager's
-            own random state is used (see :mod:`stonesoup.random`).
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state for any random simulation, also passed to the reward function
+            (overriding its seed). Default `None`, where the sensor manager's own random state is
+            used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the sensor manager is unseeded (see :mod:`stonesoup.random`).
         """
 
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         reward, updates = self.reward_function(node['config'],
                                                parent_node['tracks'],
-                                               node['timestamp'])
+                                               node['timestamp'],
+                                               **random_kwargs)
         future_reward = None
 
         return reward, future_reward, updates
@@ -320,17 +326,19 @@ class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
                           '`search_depth` overrides rollout depth and forces rollout '
                           'to end at `search_depth`!')
 
-    def simulate_action(self, node, parent_node, random_state=None):
+    def simulate_action(self, node, parent_node, random_state=None,
+                        default_random_state=None):
         """Simulates the expected reward that would be received by executing
         the candidate action, using Monte Carlo rollout (see
         :meth:`MonteCarloTreeSearchSensorManager.simulate_action`)."""
 
-        rng = self._get_random_state(random_state)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         reward_list = []
         # calculate reward of new node
         reward, updates = self.reward_function(node['config'],
                                                parent_node['tracks'],
-                                               node['timestamp'])
+                                               node['timestamp'],
+                                               **random_kwargs)
         reward_list.append(reward)
         updates_ = updates
 
@@ -365,7 +373,8 @@ class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
             random_config_indx = rng.choice(action_count)
             random_config = configs[random_config_indx]
 
-            reward, updates_ = self.reward_function(random_config, updates_, timestamp)
+            reward, updates_ = self.reward_function(random_config, updates_, timestamp,
+                                                    **random_kwargs)
 
             reward *= self.discount_factor**(d+1)
             reward_list.append(reward)

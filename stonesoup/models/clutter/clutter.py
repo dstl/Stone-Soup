@@ -52,7 +52,7 @@ class ClutterModel(RandomMixIn, Model, ABC):
             raise ValueError("The length of property `dist_params` must be equal to the `mapping`")
 
     def function(self, ground_truths: set[GroundTruthState], random_state=None,
-                 **kwargs) -> set[State]:
+                 default_random_state=None, **kwargs) -> set[State]:
         """
         Use the defined distribution and parameters to create simulated clutter
         for the current time step. Return this clutter to the calling sensor so
@@ -62,10 +62,13 @@ class ClutterModel(RandomMixIn, Model, ABC):
         ----------
         ground_truths : a set of :class:`~.GroundTruthState`
             The truth states which exist at this time step.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the number of clutter points, and their positions when using
             the default :attr:`distribution`. Default `None`, where the clutter model's own random
             state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the clutter model is unseeded, typically that of the sensor
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -79,7 +82,7 @@ class ClutterModel(RandomMixIn, Model, ABC):
             return OrderedSet()
         timestamp = next(iter(ground_truths)).timestamp
 
-        rng = self._get_random_state(random_state)
+        rng = self._get_random_state(random_state, default_random_state)
         distribution = self.distribution
         if distribution is np.random.uniform:
             # Default distribution, drawn using clutter model's random state

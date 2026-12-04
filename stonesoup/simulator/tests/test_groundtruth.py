@@ -234,3 +234,28 @@ def test_switch_multi_target_ground_truth_simulator_seeding(
             number_steps=20, birth_rate=0.5, seed=seed),
         lambda simulator, _: _paths_vectors(simulator),
         random_state_arg=False)
+
+
+def test_single_target_ground_truth_simulator_random_state():
+    from ...models.transition.linear import ConstantVelocity
+    initial_state = State(np.array([[0], [1]]), timestamp=datetime.datetime(2026, 1, 1))
+    # Simulator isn't seeded (doesn't draw itself), but passes random state argument on to its
+    # transition model
+    check_seeding(
+        lambda seed: SingleTargetGroundTruthSimulator(
+            ConstantVelocity(0.1, seed=seed), initial_state, number_steps=10),
+        lambda simulator, random_state: _paths_vectors(
+            simulator.groundtruth_paths_gen(random_state=random_state)))
+
+
+def test_multi_target_ground_truth_simulator_model_seeding():
+    from ...models.transition.linear import ConstantVelocity
+    initial_state = GaussianState(
+        np.array([[0], [1]]), np.diag([1, 0.1]), timestamp=datetime.datetime(2026, 1, 1))
+    # Transition model unseeded, so its noise must be driven by the simulator's random state
+    check_seeding(
+        lambda seed: MultiTargetGroundTruthSimulator(
+            ConstantVelocity(0.1), initial_state, number_steps=10, birth_rate=0.5,
+            initial_number_targets=2, seed=seed),
+        lambda simulator, random_state: _paths_vectors(
+            simulator.groundtruth_paths_gen(random_state)))

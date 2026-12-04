@@ -733,7 +733,12 @@ class AESARadar(RandomMixIn, Sensor):
 
     @measurement_model.getter
     def measurement_model(self):
-        measurement_model = copy.deepcopy(self._property_measurement_model)
+        model = self._property_measurement_model
+        # Copy shares model's random state (if seeded), so its noise isn't repeated each copy
+        memo = {}
+        if getattr(model, 'random_state', None) is not None:
+            memo[id(model.random_state)] = model.random_state
+        measurement_model = copy.deepcopy(model, memo)
         measurement_model.translation_offset = self.position.copy()
         measurement_model.rotation_offset = self.rotation_offset.copy()
         return measurement_model
@@ -772,15 +777,18 @@ class AESARadar(RandomMixIn, Sensor):
     def _swerling_1(rcs, random_state=None):
         return -rcs * np.log(resolve_random_state(random_state).random())
 
-    def gen_probability(self, truth, random_state=None):
+    def gen_probability(self, truth, random_state=None, default_random_state=None):
         """Generates probability of detection of a given State.
 
         Parameters
         ----------
         truth : The target state.
-        random_state : :data:`~stonesoup.random.SeedType`, optional
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
             Random state used for the Swerling 1 case. Default `None`, where the radar's own
             random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the radar is unseeded, typically that of the component using it
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -807,7 +815,7 @@ class AESARadar(RandomMixIn, Sensor):
 
         # apply swerling 1 case?
         if self.swerling_on:
-            rcs = self._swerling_1(rcs, self._get_random_state(random_state))
+            rcs = self._swerling_1(rcs, self._get_random_state(random_state, default_random_state))
 
         # e-scan beam steer
         [beam_az, beam_el] = self.beam_transition_model.move_beam(
@@ -839,21 +847,18 @@ class AESARadar(RandomMixIn, Sensor):
         return det_prob, snr, rcs, directed_power, 10 * np.log10(spoiled_gain), spoiled_width
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
-                random_state=None, **kwargs) -> set[TrueDetection]:
+                random_state=None, default_random_state=None, **kwargs) -> set[TrueDetection]:
 
         detections = OrderedSet()
-        rng = self._get_random_state(random_state)
-        model_kwargs = {'random_state': rng} if random_state is not None else {}
-
-        measurement_model = copy.deepcopy(self.measurement_model)
-        measurement_model.translation_offset = self.position.copy()
-        measurement_model.rotation_offset = self.rotation_offset.copy()
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        # Copy of model, with radar's position and orientation
+        measurement_model = self.measurement_model
 
         for truth in ground_truths:
             det_prob = self.gen_probability(truth, rng)[0]
             # Is the state detected?
             if rng.random() <= det_prob:
-                measured_pos = measurement_model.function(truth, noise=noise, **model_kwargs)
+                measured_pos = measurement_model.function(truth, noise=noise, **random_kwargs)
 
                 detection = TrueDetection(measured_pos,
                                           timestamp=truth.timestamp,

@@ -12,6 +12,7 @@ from ..platform import Platform
 from ..predictor import Predictor
 from ..predictor.kalman import KalmanPredictor
 from ..predictor.particle import ParticlePredictor
+from ..random import RandomMixIn
 from ..resampler.particle import SystematicResampler
 from ..sensor.sensor import Sensor
 from ..sensormanager.action import Action, Actionable
@@ -136,6 +137,13 @@ class UncertaintyRewardFunction(RewardFunction):
 
         The metric returned is the total potential reduction in uncertainty across all tracks.
 
+        Parameters
+        ----------
+        **kwargs : various, optional
+            Passed to the (copies of the) sensors used to generate measurements, and the
+            :attr:`predictor` and :attr:`updater`, e.g. ``random_state`` (see
+            :mod:`stonesoup.random`).
+
         Returns
         -------
         : float
@@ -160,7 +168,8 @@ class UncertaintyRewardFunction(RewardFunction):
         predicted_tracks = OrderedSet()
         for track in tracks:
             predicted_track = copy.copy(track)
-            predicted_track.append(self.predictor.predict(predicted_track, timestamp=metric_time))
+            predicted_track.append(self.predictor.predict(
+                predicted_track, timestamp=metric_time, **kwargs))
             predicted_tracks.add(predicted_track)
 
         for sensor in predicted_sensors:
@@ -173,7 +182,8 @@ class UncertaintyRewardFunction(RewardFunction):
                 for predicted_track in predicted_tracks)
 
             detections_set = sensor.measure(
-                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise)
+                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise,
+                **kwargs)
 
             # Assumes one detection per track
             detections = {
@@ -186,7 +196,7 @@ class UncertaintyRewardFunction(RewardFunction):
                 hypothesis = SingleHypothesis(predicted_track.state, detection)
 
                 # Do the update based on this hypothesis and store covariance matrix
-                update = self.updater.update(hypothesis)
+                update = self.updater.update(hypothesis, **kwargs)
 
                 previous_cov_norm = np.linalg.norm(predicted_track.covar)
                 update_cov_norm = np.linalg.norm(update.covar)
@@ -271,6 +281,13 @@ class ExpectedKLDivergence(RewardFunction):
         The metric returned is the total expected Kullback-Leibler
         divergence across all tracks.
 
+        Parameters
+        ----------
+        **kwargs : various, optional
+            Passed to the (copies of the) sensors used to generate measurements, and the
+            :attr:`predictor`, :attr:`updater` and :attr:`data_associator`, e.g.
+            ``random_state`` (see :mod:`stonesoup.random`).
+
         Returns
         -------
         : float
@@ -305,7 +322,8 @@ class ExpectedKLDivergence(RewardFunction):
             predicted_track = copy.copy(track)
             if self.predictor:
                 predicted_track.append(self.predictor.predict(track[-1],
-                                                              timestamp=metric_time))
+                                                              timestamp=metric_time,
+                                                              **kwargs))
             else:
                 predicted_track.append(Prediction.from_state(track[-1],
                                                              timestamp=metric_time))
@@ -314,7 +332,8 @@ class ExpectedKLDivergence(RewardFunction):
 
         sensor_detections = self._generate_detections(predicted_tracks,
                                                       predicted_sensors,
-                                                      timestamp=metric_time)
+                                                      timestamp=metric_time,
+                                                      **kwargs)
         det_count = 0
         for sensor, detections in sensor_detections.items():
 
@@ -326,7 +345,7 @@ class ExpectedKLDivergence(RewardFunction):
                     hypothesis = SingleHypothesis(predicted_track.state, detection)
 
                     # Do the update based on this hypothesis and store covariance matrix
-                    update = self.updater.update(hypothesis)
+                    update = self.updater.update(hypothesis, **kwargs)
 
                     kld += self.KLD(predicted_track[-1], update)
 
@@ -343,8 +362,7 @@ class ExpectedKLDivergence(RewardFunction):
         else:
             return kld
 
-    def _generate_detections(self, predicted_tracks, sensors, timestamp=None):
-
+    def _generate_detections(self, predicted_tracks, sensors, timestamp=None, **kwargs):
         all_detections = {}
 
         for sensor in sensors:
@@ -358,7 +376,8 @@ class ExpectedKLDivergence(RewardFunction):
                 for predicted_track in predicted_tracks)
 
             detections_set = sensor.measure(
-                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise)
+                OrderedSet(ground_truth_states.keys()), noise=self.measurement_noise,
+                **kwargs)
 
             # Assumes one detection per track
             detections = {
@@ -370,7 +389,7 @@ class ExpectedKLDivergence(RewardFunction):
                 tmp_hypotheses = self.data_associator.associate(
                     predicted_tracks,
                     OrderedSet(det for dets in detections.values() for det in dets),
-                    timestamp)
+                    timestamp, **kwargs)
                 detections = {predicted_track: {hypothesis.measurement}
                               for predicted_track, hypothesis in tmp_hypotheses.items()
                               if hypothesis}
@@ -380,7 +399,7 @@ class ExpectedKLDivergence(RewardFunction):
         return all_detections
 
 
-class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
+class MultiUpdateExpectedKLDivergence(RandomMixIn, ExpectedKLDivergence):
     """A reward function that implements the Kullback-Leibler divergence
     for quantifying relative information gain between actions taken by
     a sensor or group of sensors.
@@ -391,6 +410,10 @@ class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
     subsample with length specified by the user. Updates are generated for each of
     these measurements and the Kullback-Leibler divergence calculated for each
     of them.
+
+    The subsample is drawn using the reward function's random state, which is also used by any
+    unseeded sensors, :attr:`predictor`, :attr:`updater` and :attr:`data_associator` (see
+    :mod:`stonesoup.random`).
     """
 
     predictor: ParticlePredictor = Property(default=None,
@@ -422,24 +445,69 @@ class MultiUpdateExpectedKLDivergence(ExpectedKLDivergence):
             raise ValueError(f'updates_per_track = {self.updates_per_track}. This reward '
                              f'function only accepts >= 2')
 
-    def _generate_detections(self, predicted_tracks, sensors, timestamp=None):
+    def __call__(self, config: Mapping[Sensor, Sequence[Action]], tracks: set[Track],
+                 metric_time: datetime.datetime, *args, random_state=None,
+                 default_random_state=None, **kwargs):
+        """
+        For a given configuration of sensors and actions this reward function
+        calculates the expected Kullback-Leibler divergence of each track. It is
+        calculated between the prediction and the posterior assuming an expected update
+        based on a predicted measurement.
 
+        This requires a mapping of sensors to action(s) to be evaluated by the
+        reward function, a set of tracks at given time and the time at which
+        the actions would be carried out until.
+
+        The metric returned is the total expected Kullback-Leibler
+        divergence across all tracks.
+
+        Parameters
+        ----------
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used to draw the subsample, and passed to the sensors,
+            :attr:`predictor`, :attr:`updater` and :attr:`data_associator`, overriding their
+            seeds. Default `None`, where the reward function's own random state is used (see
+            :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the reward function is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
+        **kwargs : various, optional
+            Passed to the (copies of the) sensors used to generate measurements, and the
+            :attr:`predictor`, :attr:`updater` and :attr:`data_associator` (see
+            :mod:`stonesoup.random`).
+
+        Returns
+        -------
+        : float
+            Kullback-Leibler divergence for given configuration
+
+        : Set[Track] (if defined)
+            Set of tracks that have been predicted and updated in reward
+            calculation if :attr:`return_tracks` is `True`
+
+        """
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        return super().__call__(config, tracks, metric_time, *args, **kwargs, **random_kwargs)
+
+    def _generate_detections(self, predicted_tracks, sensors, timestamp=None, **kwargs):
         detections = {}
         all_detections = {}
+        # Unseeded, so inherits reward function's random state
         resampler = SystematicResampler()
 
         for sensor in sensors:
             for predicted_track in predicted_tracks:
 
                 measurement_sources = resampler.resample(predicted_track[-1],
-                                                         nparts=self.updates_per_track)
+                                                         nparts=self.updates_per_track,
+                                                         **kwargs)
                 tmp_detections = OrderedSet()
                 for state in measurement_sources.state_vector:
                     tmp_detections.update(
                         sensor.measure({GroundTruthState(state,
                                                          timestamp=timestamp,
                                                          metadata=predicted_track.metadata)},
-                                       noise=self.measurement_noise))
+                                       noise=self.measurement_noise, **kwargs))
 
                 detections.update({predicted_track: tmp_detections})
             all_detections.update({sensor: detections})
@@ -507,7 +575,9 @@ class FOVInteractionRewardFunction(RewardFunction):
         # compatibility with multiple targets
         for track in tracks:
             predicted_track = copy.copy(track)
-            predicted_track.append(self.predictor.predict(predicted_track, timestamp=metric_time))
+            predicted_track.append(
+                self.predictor.predict(predicted_track, timestamp=metric_time,
+                                       **kwargs))
             predicted_tracks.add(predicted_track)
         no_tracks = int(len(predicted_tracks))
         # This loop is not currently used for multiple sensors but is left in for future

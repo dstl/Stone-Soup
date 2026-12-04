@@ -1040,7 +1040,6 @@ def test_generate_random_state(generate):
         vectors = generate(mean, covar, 10, random_state=np.random.default_rng(1))
         assert np.array_equal(
             vectors, generate(mean, covar, 10, random_state=np.random.default_rng(1)))
-        assert np.array_equal(
-            generate(mean, covar, 10, np.random.RandomState(2)),
-            generate(mean, covar, 10, 2))
     assert vectors.shape == (2, 10)
+    with pytest.raises(TypeError, match="random_state argument must be"):
+        generate(mean, covar, 10, 2)

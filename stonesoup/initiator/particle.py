@@ -64,7 +64,8 @@ class SMCPHDInitiator(ParticleInitiator):
         tracks = OrderedSet()
 
         # Hypothesise
-        hypotheses = self._hypothesiser.hypothesise(self._state, detections, timestamp)
+        hypotheses = self._hypothesiser.hypothesise(
+            self._state, detections, timestamp, **kwargs)
 
         # Sort hypotheses, so that missed detection is always first
         hypotheses.single_hypotheses.sort(key=bool)
@@ -94,7 +95,7 @@ class SMCPHDInitiator(ParticleInitiator):
             state.log_weight = log_weights_per_hyp[:, idx] - log_intensity_per_hyp[idx]
 
             # Resample particles
-            state = self.resampler.resample(state, self.num_track_samples)
+            state = self.resampler.resample(state, self.num_track_samples, **kwargs)
 
             # Create track
             tracks.add(Track([state]))
