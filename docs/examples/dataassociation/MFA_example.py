@@ -162,12 +162,14 @@ updater = KalmanUpdater(measurement_model)
 
 # %%
 # For Hypothesiser and Data Associator, the MFA components will be used, wrapping
-# a PDA hypothesiser.
+# a PDA hypothesiser. The PDA hypothesiser's weights must not be normalised, so that the
+# MFA data associator can compare the likelihood of measurement histories.
 from stonesoup.dataassociator.mfa import MFADataAssociator
 from stonesoup.hypothesiser.mfa import MFAHypothesiser
 from stonesoup.hypothesiser.probability import PDAHypothesiser
 
-hypothesiser = PDAHypothesiser(predictor, updater, lambda_, prob_gate=prob_gate, prob_detect=prob_detect)
+hypothesiser = PDAHypothesiser(predictor, updater, lambda_, prob_gate=prob_gate, prob_detect=prob_detect,
+                               normalise=False)
 hypothesiser = MFAHypothesiser(hypothesiser)
 data_associator = MFADataAssociator(hypothesiser, slide_window=slide_window)
 
