@@ -632,6 +632,46 @@ class AOIStaticRewardFunction(RewardFunction):
         return total_reward
 
 
+class AOIRewardPerTarget(RewardFunction):
+    """
+    A reward function which scores each track using the reward function associated with the
+    highest-interest :class:`~.AreaOfInterest` that track is located in.
+
+    Unlike :class:`~.AOIRewardFunction2D`, which selects reward functions via interest/access
+    thresholds, this reward function maps each area directly to the reward function to use for
+    tracks located within it. If a track is within multiple overlapping areas, the reward
+    function belonging to the area with the highest interest is used. If a track is in none of
+    the areas, the default reward function is used.
+    """
+
+    area_rewards: Mapping[AreaOfInterest, RewardFunction] = Property(
+        doc="Mapping of area of interest to the reward function to use for tracks inside it")
+    default_reward: RewardFunction = Property(
+        doc="Reward function to use for tracks inside none of the areas")
+    target_mapping: tuple[int, int] = Property(doc="Position mapping for the target")
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # Sort by ascending interest so the highest-interest matching area wins below
+        self.areas = sorted(self.area_rewards.keys(), key=lambda area: area.interest)
+
+    def __call__(self, config: Mapping[Sensor, Sequence[Action]], tracks: set[Track],
+                 metric_time: datetime, *args, **kwargs):
+        total_reward = 0
+        for track in tracks:
+            track_x = track.state_vector[self.target_mapping[0]]
+            track_y = track.state_vector[self.target_mapping[1]]
+
+            reward_func = self.default_reward
+            for area in self.areas:
+                if area.xmin < track_x < area.xmax and area.ymin < track_y < area.ymax:
+                    reward_func = self.area_rewards[area]
+
+            total_reward += reward_func(config, {track}, metric_time, *args, **kwargs)
+
+        return total_reward
+
+
 class ExistenceLikelihoodRewardFunction(RewardFunction):
     """A function for rewarding sensing actions that cover the highest probability of
     existence with the sensor FOV."""
