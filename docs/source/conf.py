@@ -78,7 +78,8 @@ autodoc_default_options = {
     'member-order': 'bysource',
 }
 autodoc_mock_imports = [
-    'ffmpeg', 'moviepy', 'tensorflow', 'object_detection', 'cv2', 'ortools', 'ultralytics']
+    'ffmpeg', 'moviepy', 'tensorflow', 'object_detection', 'cv2', 'ortools', 'ultralytics',
+    'optuna']
 
 autosectionlabel_prefix_document = True
 
