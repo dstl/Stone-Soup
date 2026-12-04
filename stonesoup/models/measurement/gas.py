@@ -165,7 +165,8 @@ class IsotropicPlume(GaussianModel, MeasurementModel):
             rng = self._get_random_state(random_state, default_random_state)
             C += self.rvs(state=C.view(StateVectors),
                           num_samples=state.state_vector.shape[1],
-                          random_state=rng,
+                          random_state=random_state,
+                          default_random_state=default_random_state,
                           **kwargs)
             # measurement thresholding
             C[C < self.sensing_threshold] = 0

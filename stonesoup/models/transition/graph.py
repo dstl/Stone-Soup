@@ -79,7 +79,8 @@ class OptimalPathToDestinationTransitionModel(RandomMixIn, TransitionModel, Time
 
         if isinstance(noise, bool) or noise is None:
             if noise:
-                noise = self.rvs(num_samples=num_particles, random_state=rng, **kwargs)
+                noise = self.rvs(num_samples=num_particles, random_state=random_state,
+                                 default_random_state=default_random_state, **kwargs)
             else:
                 noise = 0
 
