@@ -215,58 +215,68 @@ class VisibilityInformed2DSensor(SimpleSensor):
     # TODO: Establish the suitable number of obstacles to use when
     # switching between STR Tree and ray casting.
 
-    obstacles: set['Obstacle'] = Property(default=None,
+    obstacles: set['Obstacle'] = Property(default_factory=set,
                                           doc="Set of :class:`~.Obstacle` type "
                                               "platforms that represent obstacles in the "
-                                              "environment")
+                                              "environment. To add or remove obstacles "
+                                              "after initialisation, assign a new set (e.g. "
+                                              "``sensor.obstacles = sensor.obstacles | "
+                                              "{obstacle}``); modifying the set in place "
+                                              "will not be detected.")
 
     moving_obstacle_flag: bool = Property(default=False,
                                           doc="Boolean flag indicating if obstacles are mobile")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._update_obstacle_cache()
 
-        if self.obstacles is None:
-            self.obstacles = set()
+    @obstacles.setter
+    def obstacles(self, value):
+        if value is None:
+            value = set()
+        self._property_obstacles = value
+        # Caches derived from the obstacles are rebuilt on next use
+        self._obstacle_cache_valid = False
 
-        self._str_tree_is_visible_trigger = has_shapely and len(self.obstacles) > 100
+    def _update_obstacle_cache(self):
+        # Rebuilds caches derived from the obstacles if :attr:`obstacles` has
+        # been assigned since they were last built.
+        if self._obstacle_cache_valid:
+            return
+
+        # Obstacles are stored in a fixed order, so indices into the caches
+        # below stay consistent with each other
+        obstacles = tuple(self.obstacles)
+        self._obstacles_snapshot = obstacles
+        self._obstacle_cache_valid = True
+        self._str_tree_is_visible_trigger = has_shapely and len(obstacles) > 100
         self._cached_obstacle_tree = None
-
-        self._relevant_obs = []
-        self._relevant_obs_idx = []
-
-        self._all_verts = [obstacle.vertices for obstacle in self.obstacles]
-        self._all_rel_edges = [obstacle.relative_edges for obstacle in self.obstacles]
+        self._all_verts = [obstacle.vertices for obstacle in obstacles]
+        self._all_rel_edges = [obstacle.relative_edges for obstacle in obstacles]
 
     @property
     def _relevant_obstacles(self):
-        self._get_relevant_obstacles()
-        # return self._relevant_obs
-        return self._relevant_obs_idx
-
-    def _get_relevant_obstacles(self):
-
         if self.moving_obstacle_flag:
             # Call vertices for each obstacle to update self._all_verts and self._all_rel_edges
-            _ = [obstacle.vertices for obstacle in self.obstacles]
+            _ = [obstacle.vertices for obstacle in self._obstacles_snapshot]
 
         # Relevant obstacles depend on the obstacles' positions as well as
         # the sensor's, so they are recalculated on each call
         if self.max_range < np.inf:
-            self._relevant_obs_idx = \
+            return \
                 np.where([np.any(np.sqrt(
                                          np.sum((vertices[0:2, :]-self.position[0:2])**2, axis=0))
                                  < self.max_range)
                          for vertices in self._all_verts])[0].astype(int)
         else:
-            self._relevant_obs_idx = \
-                np.linspace(0, len(self.obstacles)-1, len(self.obstacles)).astype(int)
+            return np.arange(len(self._obstacles_snapshot))
 
     @property
     def _obstacle_tree(self):
         if self.moving_obstacle_flag or self._cached_obstacle_tree is None:
             self._cached_obstacle_tree = \
-                STRtree([Polygon(obstacle.vertices.T) for obstacle in self.obstacles])
+                STRtree([Polygon(obstacle.vertices.T) for obstacle in self._obstacles_snapshot])
         return self._cached_obstacle_tree
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
@@ -306,6 +316,8 @@ class VisibilityInformed2DSensor(SimpleSensor):
 
         if not self.obstacles:
             return np.full(nstates, True)
+
+        self._update_obstacle_cache()
 
         if self._str_tree_is_visible_trigger:
 
@@ -369,6 +381,8 @@ class VisibilityInformed2DSensor(SimpleSensor):
         in_obstacles = np.full((nstates), False)
         if not self.obstacles:
             return in_obstacles
+
+        self._update_obstacle_cache()
 
         if self._str_tree_is_visible_trigger:
 
