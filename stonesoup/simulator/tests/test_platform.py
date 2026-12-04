@@ -140,3 +140,27 @@ def test_informative(sensor_model1,
                 assert detection.metadata == {'sensor_name': 'Tim'}
             elif attributes_inform == {}:
                 assert detection.metadata == {}
+
+
+def test_platform_detection_simulator_set_order():
+    # Platforms measured by another platform's radar get the same noise each run (#1237)
+    from ...platform.base import FixedPlatform
+    from ...sensor.radar.radar import RadarBearingRange
+    from ...tests.seeding import check_set_order_independence
+    timestamp = datetime.datetime(2026, 1, 1)
+
+    def run():
+        radar = RadarBearingRange(ndim_state=4, position_mapping=(0, 2),
+                                  noise_covar=np.diag([0.01, 1.]), seed=1)
+        platforms = [
+            FixedPlatform(states=State([[x], [0], [y], [0]], timestamp=timestamp),
+                          position_mapping=(0, 2), sensors=sensors)
+            for x, y, sensors in [(0, 0, [radar]), (100, 0, []), (0, 100, [])]]
+        groundtruth = SingleTargetGroundTruthSimulator(
+            CombinedLinearGaussianTransitionModel([ConstantVelocity(0.1)] * 2, seed=2),
+            State([[50], [1], [50], [1]], timestamp=timestamp), number_steps=3)
+        simulator = PlatformDetectionSimulator(groundtruth, platforms)
+        return [sorted(detection.state_vector.ravel().tolist() for detection in detections)
+                for _, detections in simulator]
+
+    check_set_order_independence(run)

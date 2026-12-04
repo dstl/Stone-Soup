@@ -369,7 +369,7 @@ class ExpectedKLDivergence(RewardFunction):
             if self.data_associator:
                 tmp_hypotheses = self.data_associator.associate(
                     predicted_tracks,
-                    {det for dets in detections.values() for det in dets},
+                    OrderedSet(det for dets in detections.values() for det in dets),
                     timestamp)
                 detections = {predicted_track: {hypothesis.measurement}
                               for predicted_track, hypothesis in tmp_hypotheses.items()

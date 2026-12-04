@@ -955,3 +955,36 @@ def test_basin_hopping_sensor_manager_seeding():
             {_seeding_sensor(time_start)}, reward_function=reward_function, n_iter=5, seed=seed),
         lambda sensor_manager, random_state: _seeding_dwell_targets(
             sensor_manager, time_start, random_state))
+
+
+def test_kld_data_associator_set_order():
+    # Reward function passes detections to its data associator in the same order each run
+    from unittest import mock
+    from ...tests.seeding import check_set_order_independence
+    timestamp = datetime(2026, 1, 1)
+    transition_model = CombinedLinearGaussianTransitionModel(
+        [ConstantVelocity(0.005), ConstantVelocity(0.005)])
+
+    def run():
+        sensor = RadarRotatingBearingRange(
+            position_mapping=(0, 2), noise_covar=np.diag([np.radians(0.5) ** 2, 0.75 ** 2]),
+            position=np.array([[0], [0]]), ndim_state=4, rpm=60, fov_angle=np.radians(360),
+            dwell_centre=StateVector([0.0]), max_range=100, resolution=np.radians(10))
+        sensor.timestamp = timestamp
+        tracks = OrderedSet(
+            Track([GaussianState([[x], [0], [y], [0]], np.diag([1, 0.1, 1, 0.1]),
+                                 timestamp=timestamp)])
+            for x, y in [(10, 0), (0, 20), (-30, 0), (0, -40)])
+        predictor = KalmanPredictor(transition_model)
+        updater = ExtendedKalmanUpdater(measurement_model=None)
+        data_associator = GNNWith2DAssignment(DistanceHypothesiser(
+            predictor, updater, measure=Mahalanobis(), missed_distance=5))
+        reward_function = ExpectedKLDivergence(predictor, updater,
+                                               data_associator=data_associator)
+        with mock.patch.object(data_associator, 'associate',
+                               wraps=data_associator.associate) as associate:
+            reward_function({sensor: []}, tracks, timestamp + timedelta(seconds=1))
+        return [detection.state_vector.ravel().tolist()
+                for detection in associate.call_args.args[1]]
+
+    check_set_order_independence(run)

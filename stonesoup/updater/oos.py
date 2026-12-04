@@ -8,6 +8,7 @@ from ..initiator.simple import SimpleMeasurementInitiator, SinglePointInitiator
 from ..predictor import Predictor
 from ..predictor.oos import get_hypothesis, get_past_states, get_prior_state
 from ..types.multihypothesis import MultipleHypothesis
+from ..types.orderedset import OrderedSet
 from ..types.prediction import Prediction
 from ..types.update import Update
 from . import Updater
@@ -74,11 +75,11 @@ class OOSUpdater(Updater):
     @classmethod
     def _get_detections(cls, hypothesis):
         if not hypothesis:
-            return set()
+            return OrderedSet()
         elif isinstance(hypothesis, MultipleHypothesis):
-            return {hyp.measurement for hyp in hypothesis if hyp}
+            return OrderedSet(hyp.measurement for hyp in hypothesis if hyp)
         else:
-            return {hypothesis.measurement}
+            return OrderedSet([hypothesis.measurement])
 
     def _initiate_state(self, hypothesis, **kwargs):
         """The state initiated from the hypothesis's measurement, or ``None`` where the

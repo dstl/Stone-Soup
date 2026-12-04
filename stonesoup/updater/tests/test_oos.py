@@ -502,3 +502,22 @@ def test_min_history_exceeded(updater, predictor, prior):
     # History before min history has been released, so can't predict from it
     with pytest.raises(ValueError, match="Cannot predict"):
         oos_predictor.predict(oos_state, time(5.5))
+
+
+def test_get_detections_set_order():
+    # Detections are returned in hypothesis order, whatever the set iteration order
+    from ...tests.seeding import check_set_order_independence
+    timestamp = datetime.datetime(2026, 1, 1)
+    prediction = Prediction.from_state(
+        GaussianState([[0.], [1.]], np.eye(2), timestamp=timestamp))
+
+    def run():
+        detections = [Detection([[x]], timestamp=timestamp) for x in range(5)]
+        hypothesis = MultipleHypothesis(
+            [SingleHypothesis(prediction, MissedDetection(timestamp=timestamp))]
+            + [SingleHypothesis(prediction, detection) for detection in detections])
+        return [detections.index(detection)
+                for detection in OOSUpdater._get_detections(hypothesis)]
+
+    assert run() == list(range(5))
+    check_set_order_independence(run)
