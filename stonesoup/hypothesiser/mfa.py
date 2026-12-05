@@ -12,6 +12,14 @@ class MFAHypothesiser(Hypothesiser):
 
     Generates a list of SingleHypotheses pertaining to individual component-detection hypotheses
 
+    Each component-detection hypothesis is weighted by the component's weight multiplied by the
+    underlying hypothesis' weight, so that histories are compared by their likelihood ratio
+    across components and scans. The underlying hypothesiser must therefore return
+    **unnormalised** weights (e.g. :class:`~.PDAHypothesiser` with ``normalise=False``), else
+    each component's hypotheses sum to its prior weight, and histories that fit the detections
+    poorly are never penalised. A known clutter spatial density should also be given, so weights
+    are on the same scale for all components.
+
     Note
     ----
     This is to be used in conjunction with the :class:`~.MFADataAssociator`
@@ -24,7 +32,8 @@ class MFAHypothesiser(Hypothesiser):
     """
 
     hypothesiser: Hypothesiser = Property(
-        doc="Underlying hypothesiser used to generate detection-target pairs")
+        doc="Underlying hypothesiser used to generate detection-target pairs. Its hypothesis "
+            "weights should not be normalised.")
 
     def hypothesise(self, track, detections, timestamp, detections_tuple, **kwargs):
         """Form hypotheses for associations between Detections and a given track.
