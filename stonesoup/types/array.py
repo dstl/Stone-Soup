@@ -130,10 +130,10 @@ class StateVectors(Matrix):
     type (list, tuple; not array) that contains :class:`StateVector`, otherwise
     it's called same as :func:`numpy.asarray`.
 
-    Iteration yields one :class:`StateVector` per column, and ``len(state_vectors)``
-    returns ``num_components``. The number of dimensions is available as
-    ``state_vectors.shape[0]``. One-dimensional views, such as those returned
-    by ``ravel()`` and ``flatten()``, retain NumPy's element-count length.
+    On two-dimensional instances, :attr:`num_components` counts the columns
+    yielded by iteration. :func:`len` follows NumPy and counts rows. A
+    single-column array or slice can be returned as a :class:`StateVector`,
+    whose iteration yields coordinates.
     """
 
     def __new__(cls, states, *args, **kwargs):
@@ -145,10 +145,11 @@ class StateVectors(Matrix):
             return array.view(StateVector)
         return array.view(cls)
 
-    def __len__(self):
-        """Return the number of columns, or the NumPy length for a 1-D view."""
-        if self.ndim < 2:
-            return super().__len__()
+    @property
+    def num_components(self):
+        """Number of state vectors in this two-dimensional array."""
+        if self.ndim != 2:
+            raise ValueError("num_components requires a two-dimensional StateVectors array")
         return self.shape[1]
 
     def __iter__(self):

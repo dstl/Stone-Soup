@@ -39,60 +39,33 @@ def test_statevectors():
         assert isinstance(sv, StateVector)
 
 
-@pytest.mark.parametrize('num_dimensions, num_states', [(4, 10), (10, 4), (4, 0)])
-def test_statevectors_length(num_dimensions, num_states):
-    state_vectors = StateVectors(np.zeros((num_dimensions, num_states)))
+@pytest.mark.parametrize("num_components", [0, 2, 10])
+def test_statevectors_num_components(num_components):
+    vectors = StateVectors(np.zeros((4, num_components)))
 
-    assert len(state_vectors) == num_states
-    assert len(state_vectors) == len(list(state_vectors))
-    assert len(np.asarray(state_vectors)) == num_dimensions
-
-
-def test_statevectors_single_column_length():
-    state_vector = StateVector([1., 2., 3., 4.])
-    state_vectors = StateVectors([state_vector])
-
-    assert isinstance(state_vectors, StateVectors)
-    assert len(state_vectors) == 1
-    assert len(list(state_vectors)) == 1
-    assert len(state_vector) == 4
-
-    single_column = StateVectors(np.asarray(state_vector))
-    assert isinstance(single_column, StateVector)
-    assert len(single_column) == 4
+    assert vectors.num_components == num_components
+    assert vectors.num_components == len(list(vectors))
+    assert len(vectors) == 4
 
 
-def test_statevectors_slice_length():
-    state_vectors = StateVectors(np.zeros((4, 10)))
+def test_statevectors_num_components_after_slicing():
+    vectors = StateVectors(np.zeros((4, 10)))
 
-    assert len(state_vectors[:, :3]) == 3
-    assert len(state_vectors[:, :0]) == 0
+    assert vectors[:, :2].num_components == 2
+    assert vectors[:, :0].num_components == 0
 
-    single_column = state_vectors[:, :1]
-    assert isinstance(single_column, StateVector)
-    assert len(single_column) == 4
-
-
-@pytest.mark.parametrize('method', ['ravel', 'flatten'])
-@pytest.mark.parametrize('num_states', [0, 10])
-def test_statevectors_flattened_length(method, num_states):
-    array = np.arange(4 * num_states).reshape(4, num_states)
-    flattened = getattr(StateVectors(array), method)()
-
-    assert flattened.ndim == 1
-    assert len(flattened) == array.size
-    assert len(list(flattened)) == array.size
-    assert np.array_equal(flattened, array.ravel())
+    # Single-column slices use StateVector, which iterates over coordinates.
+    single_vector = vectors[:, :1]
+    assert isinstance(single_vector, StateVector)
+    assert len(single_vector) == 4
 
 
-def test_statevectors_row_length():
-    array = np.arange(40).reshape(4, 10)
-    row = StateVectors(array)[0]
+def test_statevectors_num_components_requires_two_dimensions():
+    vectors = StateVectors(np.zeros((4, 10)))
 
-    assert isinstance(row, Matrix)
-    assert not isinstance(row, StateVectors)
-    assert len(row) == 10
-    assert np.array_equal(row, array[0])
+    for view in (vectors.ravel(), vectors.reshape((4, 5, 2))):
+        with pytest.raises(ValueError, match="two-dimensional"):
+            _ = view.num_components
 
 
 def test_statevectors_mean():
