@@ -8,6 +8,27 @@ from ..random import RandomMixIn
 from ..types.state import ParticleState
 
 
+def _sorted_log_cdf(log_weights):
+    """Sort order of the log weights, and the log of their normalised cumulative sum.
+
+    The cumulative sum is normalised by its total, so the weights need not sum to one, and the
+    last value of the log CDF is exactly zero (so any point in [0, 1) falls within it).
+    """
+    weight_order = np.argsort(log_weights, kind='stable')
+    max_log_value = log_weights[weight_order[-1]]
+    with np.errstate(divide='ignore'):
+        cdf = np.log(np.cumsum(np.exp(log_weights[weight_order] - max_log_value)))
+    cdf -= cdf[-1]
+    return weight_order, cdf
+
+
+def _search_log_cdf(weight_order, cdf, u_j):
+    """Indices of the particles whose CDF interval contains each point of `u_j`."""
+    with np.errstate(divide='ignore'):
+        log_u_j = np.log(u_j)
+    return weight_order[np.searchsorted(cdf, log_u_j)]
+
+
 class SystematicResampler(RandomMixIn, Resampler):
     """
     Traditional style resampler for particle filter. Calculates first random point in
@@ -42,12 +63,7 @@ class SystematicResampler(RandomMixIn, Resampler):
         if nparts is None:
             nparts = len(particles)
 
-        log_weights = particles.log_weight
-        weight_order = np.argsort(log_weights, kind='stable')
-        max_log_value = log_weights[weight_order[-1]]
-        with np.errstate(divide='ignore'):
-            cdf = np.log(np.cumsum(np.exp(log_weights[weight_order] - max_log_value)))
-        cdf += max_log_value
+        weight_order, cdf = _sorted_log_cdf(particles.log_weight)
 
         # Pick random starting point
         u_i = self._get_random_state(random_state, default_random_state).uniform(0, 1 / nparts)
@@ -55,7 +71,7 @@ class SystematicResampler(RandomMixIn, Resampler):
         # Cycle through the cumulative distribution and copy the particle
         # that pushed the score over the current value
         u_j = u_i + (1 / nparts) * np.arange(nparts)
-        index = weight_order[np.searchsorted(cdf, np.log(u_j))]
+        index = _search_log_cdf(weight_order, cdf, u_j)
 
         new_particles = particles[index]
         new_particles.log_weight = np.full((nparts, ), np.log(1/nparts))
@@ -146,18 +162,13 @@ class MultinomialResampler(RandomMixIn, Resampler):
         if nparts is None:
             nparts = len(particles)
 
-        log_weights = particles.log_weight
-        weight_order = np.argsort(log_weights, kind='stable')
-        max_log_value = log_weights[weight_order[-1]]
-        with np.errstate(divide='ignore'):
-            cdf = np.log(np.cumsum(np.exp(log_weights[weight_order] - max_log_value)))
-        cdf += max_log_value
+        weight_order, cdf = _sorted_log_cdf(particles.log_weight)
 
         # Pick random points for each of the particles
         u_j = self._get_random_state(random_state, default_random_state).random(nparts)
 
         # Pick particles that represent the chosen point from the CDF
-        index = weight_order[np.searchsorted(cdf, np.log(u_j))]
+        index = _search_log_cdf(weight_order, cdf, u_j)
 
         new_particles = particles[index]
         new_particles.log_weight = np.full((nparts, ), np.log(1/nparts))
@@ -197,12 +208,7 @@ class StratifiedResampler(RandomMixIn, Resampler):
         if nparts is None:
             nparts = len(particles)
 
-        log_weights = particles.log_weight
-        weight_order = np.argsort(log_weights, kind='stable')
-        max_log_value = log_weights[weight_order[-1]]
-        with np.errstate(divide='ignore'):
-            cdf = np.log(np.cumsum(np.exp(log_weights[weight_order] - max_log_value)))
-        cdf += max_log_value
+        weight_order, cdf = _sorted_log_cdf(particles.log_weight)
 
         # Strata lower bounds:
         s_l = np.arange(nparts) * (1 / nparts)
@@ -212,7 +218,7 @@ class StratifiedResampler(RandomMixIn, Resampler):
         u_j = rng.uniform(s_l, s_l + (1 / nparts))
 
         # Pick particles that represent the chosen point from the CDF
-        index = weight_order[np.searchsorted(cdf, np.log(u_j))]
+        index = _search_log_cdf(weight_order, cdf, u_j)
 
         new_particles = particles[index]
         new_particles.log_weight = np.full((nparts, ), np.log(1/nparts))
@@ -274,19 +280,20 @@ class ResidualResampler(RandomMixIn, Resampler):
 
         log_weights = particles.log_weight
 
-        # Get the true weight of each particle
+        # Get the true weight of each particle (normalised, if they don't already sum to one)
         weights = np.exp(log_weights)
+        total_weight = np.sum(weights)
+        # (tolerance: rounding in the sum, so already normalised weights are used unchanged)
+        if abs(total_weight - 1) > len(weights) * np.finfo(float).eps:
+            weights = weights / total_weight
 
         # **** Stage 1 ****
 
         # Calculate the floor
         floors = np.floor(weights * nparts)
 
-        # Generate particle index from stage 1 resampling
-        # There might be a better way to do this, seems a complicated way to do a simple task
-        stage_1_index = np.array([index for sublist in
-                                  [[index]*int(floor) for index, floor in enumerate(floors)
-                                   if int(floor) != 0] for index in sublist])
+        # Generate particle index from stage 1 resampling: each particle `floor` times
+        stage_1_index = np.repeat(np.arange(len(floors)), floors.astype(int))
 
         # **** Stage 2 ****
 
@@ -303,12 +310,9 @@ class ResidualResampler(RandomMixIn, Resampler):
             normalised_r_weights = r_weights * 1/sum(r_weights)
 
             rng = self._get_random_state(random_state, default_random_state)
-            r_log_weights = np.log(normalised_r_weights)
-            weight_order = np.argsort(r_log_weights, kind='stable')
-            max_log_value = r_log_weights[weight_order[-1]]
             with np.errstate(divide='ignore'):
-                cdf = np.log(np.cumsum(np.exp(r_log_weights[weight_order] - max_log_value)))
-            cdf += max_log_value
+                r_log_weights = np.log(normalised_r_weights)
+            weight_order, cdf = _sorted_log_cdf(r_log_weights)
 
             if self.residual_method == ResidualMethod.MULTINOMIAL:
                 # Pick random points for each of the particles
@@ -332,7 +336,7 @@ class ResidualResampler(RandomMixIn, Resampler):
                 raise ValueError("Invalid string variable given for stage 2 residual_method")
 
             # Pick particles that represent the chosen point from the CDF
-            stage_2_index = weight_order[np.searchsorted(cdf, np.log(u_j))]
+            stage_2_index = _search_log_cdf(weight_order, cdf, u_j)
             # Combine the indexes from both stages
             index = np.concatenate([stage_1_index, stage_2_index])
 

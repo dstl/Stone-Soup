@@ -494,3 +494,44 @@ def test_ess_resampler_without_random_state():
                               weight=np.array([0.97, 0.01, 0.01, 0.01]))
     resampler = ESSResampler(resampler=OldResampler())
     assert len(resampler.resample(particles)) == 4
+
+
+@pytest.mark.parametrize('resampler', [
+    SystematicResampler(), MultinomialResampler(), StratifiedResampler(),
+    ResidualResampler(residual_method=ResidualMethod.MULTINOMIAL),
+    ResidualResampler(residual_method=ResidualMethod.SYSTEMATIC),
+    ResidualResampler(residual_method=ResidualMethod.STRATIFIED),
+], ids=['systematic', 'multinomial', 'stratified', 'residual-multinomial',
+        'residual-systematic', 'residual-stratified'])
+@pytest.mark.parametrize('scale', [1e-3, 0.5, 2, 1e3])
+def test_unnormalised_weights(resampler, scale):
+    # Weights not summing to one are resampled as if normalised (same random numbers)
+    nparts = 50
+    weights = 1 + (np.arange(nparts) * 37 % 11).astype(float)
+    weights /= np.sum(weights)
+    state_vector = StateVectors(np.arange(nparts)[np.newaxis, :].astype(float))
+    normalised = ParticleState(state_vector, log_weight=np.log(weights))
+    unnormalised = ParticleState(state_vector, log_weight=np.log(weights * scale))
+
+    expected = resampler.resample(normalised, random_state=np.random.default_rng(1))
+    result = resampler.resample(unnormalised, random_state=np.random.default_rng(1))
+    assert len(result) == nparts
+    assert np.array_equal(result.state_vector, expected.state_vector)
+    assert np.allclose(result.weight.astype(float), 1/nparts)
+
+
+@pytest.mark.parametrize('resampler_class', [MultinomialResampler, StratifiedResampler])
+def test_draw_at_end_of_cdf(resampler_class):
+    # A draw just below one picks the last particle (rather than indexing past the end), even
+    # if rounding leaves the weights summing to just below one
+    class AlmostOne(np.random.RandomState):
+        def random(self, size=None):
+            return np.full(size, np.nextafter(1, 0))
+
+        def uniform(self, low, high):
+            return np.nextafter(high, low)
+
+    weights = np.array([0.1, 0.2, 0.7 - 1e-15])
+    particles = ParticleState(StateVectors([[0., 1., 2.]]), log_weight=np.log(weights))
+    result = resampler_class().resample(particles, random_state=AlmostOne())
+    assert np.array_equal(result.state_vector, [[2., 2., 2.]])
