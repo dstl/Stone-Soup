@@ -1,7 +1,6 @@
 import numpy as np
 from stonesoup.base import Property
 from stonesoup.models.measurement.nonlinear import NonLinearGaussianMeasurement
-from stonesoup.models.measurement.linear import LinearGaussian
 from stonesoup.types.array import StateVector, StateVectors, CovarianceMatrix
 from stonesoup.sensor.sensor import SimpleSensor
 from stonesoup.types.groundtruth import GroundTruthState
@@ -11,17 +10,10 @@ from stonesoup.models.measurement.nonlinear import (
     CartesianToBearingRange,
     CartesianToElevationBearingRange,
 )
-from stonesoup.sensor.radar.radar import (
-    RadarRotatingBearingRange,
-    RadarRotatingElevationBearingRange,
-)
 from stonesoup.sensor.action.dwell_action import DwellActionsGenerator
 from stonesoup.sensor.action.tilt_action import TiltActionsGenerator
 from stonesoup.sensormanager.action import ActionableProperty
 from stonesoup.types.angle import Angle
-from stonesoup.models.measurement.linear import LinearGaussian
-from stonesoup.base import clearable_cached_property
-from stonesoup.functions import build_rotation_matrix
 from abc import abstractmethod
 
 # from stonesoup.models.measurement.bias import BiasModelWrapper

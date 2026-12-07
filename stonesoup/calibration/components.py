@@ -5,7 +5,6 @@ import numpy as np
 from scipy.linalg import block_diag
 from collections import defaultdict
 from typing import Any
-from typing import DefaultDict
 from stonesoup.base import Base, Property
 from stonesoup.dataassociator import DataAssociator
 
@@ -23,17 +22,7 @@ from stonesoup.types.track import Track
 from stonesoup.types.update import Update
 from stonesoup.updater import Updater
 from stonesoup.updater.kalman import UnscentedKalmanUpdater
-from stonesoup.models.measurement import MeasurementModel
-from stonesoup.models.transition import TransitionModel
-from stonesoup.base import Property
-from stonesoup.functions import jacobian as compute_jac
-from stonesoup.types.state import State, StateVectors
-from stonesoup.feeder.base import DetectionFeeder
-from stonesoup.buffered_generator import BufferedGenerator
-from stonesoup.types.state import GaussianState
-from stonesoup.types.track import Track
 from stonesoup.tracker.simple import MultiTargetTracker
-from stonesoup.types.state import GaussianState
 
 
 class GaussianBiasUpdater(Updater):
@@ -50,7 +39,8 @@ class GaussianBiasUpdater(Updater):
 
     measurement_model = None
     bias_predictor: KalmanPredictor = Property(doc="Predictor for bias", default=None)
-    # TODO: pass through dictionary that keys sensor to bias model wrapper. Not all will be the same bias state space.
+    # TODO: pass through dictionary that keys sensor to bias model wrapper.
+    # Not all will be the same bias state space.
     bias_model_wrapper: BiasModelWrapper = Property()
     updater: Updater = Property(
         default=None,
@@ -205,9 +195,10 @@ class TrackSelector(Base):
         Args:
             tracks (set[Tracks]): Set of tracks to filter down.
             time (datetime): Time that track selecting is taking place.
-            sensor_id (Any): ID of the sensor that provided the detections at this timestep. It is assumed that
-                a detector yields detections on a per sensor basis when calibrating.
-            track_store (dict[Any, Track]): Dictionary of sensor's bias tracks, keyed by the sensor's id.
+            sensor_id (Any): ID of the sensor that provided the detections at this timestep.
+            It is assumed that a detector yields detections on a per sensor basis when calibrating.
+            track_store (dict[Any, Track]): Dictionary of sensor's bias tracks, keyed by the
+            sensor's id.
 
         Returns:
 
@@ -247,7 +238,7 @@ class TimeTrackSelector(TrackSelector):
         calibration_tracks = set()
         for track in tracks:
             states = track.states[
-                -len(track[(time - datetime.timedelta(seconds=self.window_length)) :]) :
+                -len(track[(time - datetime.timedelta(seconds=self.window_length)):]):
             ]
             # all sensor ids that have viewed the track in recent time window
             detections = {
@@ -266,17 +257,19 @@ class BiasUncertaintyTrackSelector(TimeTrackSelector):
     A sensor will be added to the `fixed_sensor_ids` list if the trace of its bias estimate's
     covariance matrix has dropped below the specified threshold.
 
-    A sensor cannot calibrate using a track if it is the only fixed sensor contributing to the track
-    in the specified time window.
+    A sensor cannot calibrate using a track if it is the only fixed sensor contributing to the
+    track in the specified time window.
 
-    TODO: add mapping to allow weighting of components in covariance matrix (radians^2 vs meters^2 etc)
-    TODO: and dictionary to bias_sensor_track of the (main?) sensors used to calibrate from. This can be used to
-        not calibrate sensors higher in the hierarchy from sensors calibrated from them.
+    TODO: add mapping to allow weighting of components in covariance matrix
+    (radians^2 vs meters^2 etc)
+    TODO: and dictionary to bias_sensor_track of the (main?) sensors used to calibrate from.
+     This can be used to not calibrate sensors higher in the hierarchy from sensors calibrated
+     from them.
     """
 
     covariance_trace_threshold: float = Property(
-        doc="Any sensor with a current bias estimate uncertainty with trace below this threshold will"
-        "be considered a 'fixed sensor', and will be used to calibrate other sensors."
+        doc="Any sensor with a current bias estimate uncertainty with trace below this threshold "
+        "will be considered a 'fixed sensor', and will be used to calibrate other sensors."
     )
 
     def __call__(
@@ -288,7 +281,8 @@ class BiasUncertaintyTrackSelector(TimeTrackSelector):
     ) -> set[Track]:
         fixed_sensors = set(self.fixed_sensor_ids)
         for biased_sensor_id, bias_track in bias_track_store.items():
-            if biased_sensor_id in fixed_sensors or bias_track is None or biased_sensor_id == "default":
+            if (biased_sensor_id in fixed_sensors or bias_track is None
+                    or biased_sensor_id == "default"):
                 continue
             if np.trace(bias_track[-1].covar) <= self.covariance_trace_threshold:
                 fixed_sensors.add(biased_sensor_id)
@@ -296,7 +290,7 @@ class BiasUncertaintyTrackSelector(TimeTrackSelector):
         calibration_tracks = set()
         for track in tracks:
             states = track.states[
-                -len(track[(time - datetime.timedelta(seconds=self.window_length)) :]) :
+                -len(track[(time - datetime.timedelta(seconds=self.window_length)):]):
             ]
             # all sensor ids that have viewed the track in recent time window
             detections = {
@@ -304,7 +298,8 @@ class BiasUncertaintyTrackSelector(TimeTrackSelector):
                 for state in states
                 if isinstance(state, Update)
             }
-            # check for an id of a fixed sensor (that is not the current sensor_id) in recent track states
+            # check for an id of a fixed sensor (that is not the current sensor_id)
+            # in recent track states
             fixed_sensors_viewing_track = fixed_sensors & detections
             fixed_sensors_viewing_track -= {sensor_id}
             if fixed_sensors_viewing_track:
@@ -314,8 +309,8 @@ class BiasUncertaintyTrackSelector(TimeTrackSelector):
 
 class BiasMultiTargetTracker(MultiTargetTracker):
     """
-    Bias aware `MultiTargetTracker` that updates sensor's bias estimates with calibration tracks filtered down
-    by a `TrackSelector`.
+    Bias aware `MultiTargetTracker` that updates sensor's bias estimates with calibration
+    tracks filtered down by a `TrackSelector`.
     """
 
     bias_updater: GaussianBiasUpdater = Property(doc="Bias updater.")
@@ -327,7 +322,8 @@ class BiasMultiTargetTracker(MultiTargetTracker):
         doc="Track selector responsible for deciding which tracks to calibrate from."
     )
     bias_track_store: defaultdict[Any, Track[GaussianState]] = Property(
-        doc="Shared dictionary between the tracker, feeders and updater to enable accessing of all sensor's bias estimates, keyed by sensor id."
+        doc="Shared dictionary between the tracker, feeders and updater to enable accessing of "
+        "all sensor's bias estimates, keyed by sensor id."
     )
 
     def __next__(self, *args, **kwargs):

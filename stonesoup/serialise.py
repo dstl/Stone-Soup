@@ -95,7 +95,7 @@ def init_typ(yaml):
     yaml.representer.add_multi_representer(Base, declarative_to_yaml)
     yaml.constructor.add_multi_constructor('!stonesoup.', declarative_from_yaml)
 
-    # Class reference 
+    # Class reference
     yaml.constructor.add_multi_constructor("!class:", class_reference_from_yaml)
 
 
@@ -270,6 +270,7 @@ def deque_from_yaml(constructor, node):
     """Convert YAML to collections.deque"""
     iterable, maxlen = constructor.construct_sequence(node, deep=True)
     return deque(iterable, maxlen)
+
 
 def class_reference_from_yaml(constructor, tag_suffix, node):
     """Returns the uninstantiated class reference."""

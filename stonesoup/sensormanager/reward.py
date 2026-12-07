@@ -700,8 +700,6 @@ class ExistenceLikelihoodRewardFunction(RewardFunction):
         if search_state is None:
             ValueError('Search state has not been provided to the reward function.')
 
-        weight_sum = 0
-
         memo = {}
         predicted_sensors = set()
         # For each actionable in the configuration
@@ -856,7 +854,7 @@ class ClassificationOfInterestReward(CompositeStateReward):
 
 
 class CompositeStateMultiplicativeRewardFunction(MultiplicativeRewardFunction):
-    
+
     def __call__(self, config: Mapping[Sensor, Sequence[Action]], tracks: set[Track],
                  metric_time: datetime.datetime, *args, **kwargs):
         if self.weights is None:
@@ -870,8 +868,9 @@ class CompositeStateMultiplicativeRewardFunction(MultiplicativeRewardFunction):
                 for track in tracks:
                     kinematic_tracks.add(Track([state.sub_states[0] for state in track]))
                     # print(kinematic_tracks)
-                reward = reward_function(config, kinematic_tracks, metric_time, *args, **kwargs) * weight
-                total_reward *= reward           
+                reward = reward_function(config, kinematic_tracks, metric_time,
+                                         *args, **kwargs) * weight
+                total_reward *= reward
             elif isinstance(reward_function, CompositeStateReward):
                 # print('getting to C')
                 reward = reward_function(config, tracks, metric_time, *args, **kwargs) * weight
@@ -881,7 +880,7 @@ class CompositeStateMultiplicativeRewardFunction(MultiplicativeRewardFunction):
 
         return total_reward
 
-    
+
 class ClassOfInterestUncertaintyRewardFunction(UncertaintyRewardFunction):
 
     class_of_interest: str = Property()
@@ -892,7 +891,7 @@ class ClassOfInterestUncertaintyRewardFunction(UncertaintyRewardFunction):
         total_reward = 0
         for track in tracks:
             for substate in track.sub_states:
-                if isinstance(substate, CategoricalState): 
+                if isinstance(substate, CategoricalState):
                     category = substate.category
                     # print(category)
                     if category == self.class_of_interest:

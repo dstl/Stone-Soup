@@ -328,7 +328,6 @@ class BayesianSearchMultiTargetTracker(MultiTargetTracker):
         doc="Predictor used to predict the particle distribution"
         "over the unknown target distribution")
 
-
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
 
