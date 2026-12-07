@@ -3,7 +3,6 @@ from collections.abc import Sequence, Collection
 from enum import Enum
 
 import numpy as np
-from scipy.special import logsumexp
 
 from ..sensor.sensor import Sensor
 
@@ -11,6 +10,7 @@ from .base import Predictor
 from ._utils import predict_lru_cache
 from .kalman import KalmanPredictor, ExtendedKalmanPredictor
 from ..base import Property
+from ..functions import logsumexp
 from ..models.transition import TransitionModel
 from ..proposal.base import Proposal
 from ..proposal.simple import DynamicsProposal

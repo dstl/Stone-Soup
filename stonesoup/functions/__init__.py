@@ -9,7 +9,7 @@ from math import asin, sin
 import numpy as np
 from numpy import linalg as LA
 
-from scipy.stats import ortho_group
+from scipy.stats import multivariate_normal, ortho_group
 
 from ..types.array import CovarianceMatrix, StateVector, StateVectors
 from ..types.numeric import Probability
@@ -46,6 +46,71 @@ def block_diag(*arrays):
         row += n_rows
         col += n_cols
     return out
+
+
+def logsumexp(a, axis=None, keepdims=False):
+    """Compute the log of the sum of exponentials of input elements.
+
+    A lightweight replacement for :func:`scipy.special.logsumexp` (without its ``b`` and
+    ``return_sign`` arguments) for the plain :class:`numpy.ndarray` inputs Stone Soup calls it
+    with. It avoids SciPy's array-API dispatch, which dominates the cost for the array sizes
+    typical of particle weights.
+
+    Parameters
+    ----------
+    a : array_like
+        Input array.
+    axis : None or int or tuple of ints, optional
+        Axis or axes over which the sum is taken. By default (`None`), all elements are summed.
+    keepdims : bool, optional
+        If `True`, the reduced axes are left in the result as dimensions of size one.
+
+    Returns
+    -------
+    : numpy.ndarray or numpy.float64
+        The result, ``log(sum(exp(a)))`` along `axis`, computed in a numerically stable way.
+        Slices which are empty or all ``-inf`` give ``-inf`` (without warnings).
+    """
+    a = np.asarray(a)
+    a_max = np.max(a, axis=axis, keepdims=True, initial=-np.inf)
+    a_max[~np.isfinite(a_max)] = 0
+    with np.errstate(divide='ignore'):
+        out = np.log(np.sum(np.exp(a - a_max), axis=axis, keepdims=keepdims))
+    if not keepdims:
+        a_max = np.squeeze(a_max, axis=axis)
+    return out + a_max
+
+
+def gaussian_logpdf(deviations, covar):
+    r"""Log probability density of zero-mean multivariate normal deviations.
+
+    Evaluates :math:`\log\mathcal{N}(d; 0, \Sigma)` for each column :math:`d` of `deviations`,
+    using a Cholesky factor of `covar`. If the Cholesky decomposition fails (e.g. a singular
+    or not positive definite covariance), it falls back to
+    :func:`scipy.stats.multivariate_normal.logpdf` (including its errors).
+
+    Parameters
+    ----------
+    deviations : array_like of shape (ndim, num_vectors)
+        Deviations from the mean, one per column.
+    covar : array_like of shape (ndim, ndim)
+        Covariance matrix.
+
+    Returns
+    -------
+    : numpy.ndarray of shape (num_vectors,)
+        Log probability densities.
+    """
+    deviations = np.asarray(deviations, dtype=np.float64)
+    covar = np.asarray(covar, dtype=np.float64)
+    try:
+        lower_cholesky = np.linalg.cholesky(covar)
+    except np.linalg.LinAlgError:
+        return np.atleast_1d(multivariate_normal.logpdf(deviations.T, cov=covar))
+    whitened = np.linalg.inv(lower_cholesky) @ deviations
+    log_det = 2 * np.sum(np.log(np.diagonal(lower_cholesky)))
+    return -0.5 * (covar.shape[0] * np.log(2 * np.pi) + log_det
+                   + np.sum(whitened**2, axis=0))
 
 
 def grid_creation(xp_aux, Pp_aux, sFactor, nx, Npa):

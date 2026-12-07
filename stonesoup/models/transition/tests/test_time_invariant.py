@@ -29,3 +29,29 @@ def test_linear_gaussian():
         model.rvs()
     with pytest.raises(ValueError, match="Cannot generate pdf from None-type covariance"):
         model.pdf(State([0]), State([0]))
+
+
+@pytest.mark.parametrize('ndim', [1, 2, 4])
+@pytest.mark.parametrize('num_samples', [1, 5])
+@pytest.mark.parametrize('rng', [np.random.RandomState, np.random.default_rng])
+def test_linear_gaussian_rvs_logpdf_match_scipy(ndim, num_samples, rng):
+    # Same random numbers as scipy.stats.multivariate_normal.rvs, and the same log densities
+    from scipy.stats import multivariate_normal
+    a = np.random.default_rng(3).normal(size=(ndim, ndim))
+    Q = a @ a.T + np.eye(ndim)
+    model = LinearGaussianTimeInvariantTransitionModel(
+        transition_matrix=np.eye(ndim), covariance_matrix=Q)
+
+    noise = model.rvs(num_samples, random_state=rng(1))
+    expected = np.atleast_2d(multivariate_normal.rvs(
+        np.zeros(ndim), Q, num_samples, random_state=rng(1)))
+    if ndim > 1:
+        expected = expected.T
+    assert noise.shape == (ndim, num_samples)
+    assert np.array_equal(noise, expected)
+
+    state1, state2 = State(noise), State(np.zeros((ndim, 1)))
+    logpdf = model.logpdf(state1, state2)
+    assert np.allclose(logpdf, multivariate_normal.logpdf(noise.T, cov=Q), rtol=1e-12, atol=0)
+    if num_samples == 1:
+        assert isinstance(logpdf, Real)

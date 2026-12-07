@@ -1,7 +1,7 @@
 import numpy as np
-from scipy.special import logsumexp
 
 from stonesoup.base import Property
+from stonesoup.functions import logsumexp
 from stonesoup.dataassociator import DataAssociator
 from stonesoup.deleter import Deleter
 from stonesoup.initiator import Initiator

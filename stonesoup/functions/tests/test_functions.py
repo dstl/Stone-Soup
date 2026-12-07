@@ -4,6 +4,7 @@ from numpy import deg2rad
 from numpy import linalg as LA
 from pytest import approx, raises
 from scipy.linalg import LinAlgError, cholesky
+from scipy.special import logsumexp as scipy_logsumexp
 from scipy.stats import multivariate_normal
 import warnings
 
@@ -20,10 +21,12 @@ from .. import (
     dotproduct,
     gauss2cubature,
     gauss2sigma,
+    gaussian_logpdf,
     gm_reduce_single,
     gm_sample,
     grid_creation,
     jacobian,
+    logsumexp,
     mod_bearing,
     mod_elevation,
     pol2cart,
@@ -598,3 +601,62 @@ def test_stochastic_cubature_rule_points_random_state(order):
             3, order, random_state=np.random.default_rng(1))
     assert np.array_equal(points, points2)
     assert np.array_equal(weights, weights2)
+
+
+@pytest.mark.parametrize('shape, axis, keepdims', [
+    ((1000,), None, False),
+    ((1000,), 0, False),
+    ((5, 7), None, False),
+    ((5, 7), 0, False),
+    ((5, 7), 1, True),
+    ((3, 4, 5), 2, False),
+    ((3, 4, 5), (0, 2), True),
+    ((3, 4, 5), -1, True),
+])
+def test_logsumexp(shape, axis, keepdims):
+    rng = np.random.default_rng(1)
+    a = rng.normal(scale=50, size=shape)
+    result = logsumexp(a, axis=axis, keepdims=keepdims)
+    expected = scipy_logsumexp(a, axis=axis, keepdims=keepdims)
+    assert np.shape(result) == np.shape(expected)
+    assert np.allclose(result, expected, rtol=1e-12, atol=0)
+
+
+def test_logsumexp_edge_cases():
+    # List input
+    assert logsumexp([0., 0.]) == approx(np.log(2))
+    # Large values don't overflow
+    assert logsumexp([1000., 1000.]) == approx(1000 + np.log(2))
+    # -inf entries contribute nothing; all -inf (and empty) gives -inf without warnings
+    a = np.array([[-np.inf, 0.], [-np.inf, -np.inf]])
+    with warnings.catch_warnings():
+        warnings.simplefilter('error')
+        assert logsumexp(a[0]) == 0
+        assert logsumexp(a[1]) == -np.inf
+        assert np.array_equal(logsumexp(a, axis=1), [0., -np.inf])
+        assert np.array_equal(logsumexp(a, axis=0), [-np.inf, 0.])
+        assert logsumexp(np.array([])) == -np.inf
+    # inf and nan propagate as in SciPy
+    assert logsumexp([np.inf, 0.]) == np.inf
+    assert np.isnan(logsumexp([np.nan, 0.]))
+
+
+@pytest.mark.parametrize('ndim, num_vectors', [(1, 1), (1, 10), (2, 1), (2, 1000), (4, 50)])
+def test_gaussian_logpdf(ndim, num_vectors):
+    rng = np.random.default_rng(2)
+    a = rng.normal(size=(ndim, ndim))
+    covar = a @ a.T + ndim * np.eye(ndim)
+    deviations = rng.normal(size=(ndim, num_vectors))
+    result = gaussian_logpdf(deviations, covar)
+    expected = np.atleast_1d(multivariate_normal.logpdf(deviations.T, cov=covar))
+    assert result.shape == (num_vectors, )
+    assert np.allclose(result, expected, rtol=1e-12, atol=0)
+
+
+def test_gaussian_logpdf_fallback():
+    # Not positive definite: falls back to SciPy, which raises for a singular covariance
+    covar = np.array([[1., 1.], [1., 1.]])
+    with raises(LinAlgError):
+        gaussian_logpdf(np.zeros((2, 3)), covar)
+    with raises(ValueError):
+        gaussian_logpdf(np.zeros((2, 3)), -np.eye(2))

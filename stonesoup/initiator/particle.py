@@ -1,7 +1,7 @@
 import numpy as np
-from scipy.special import logsumexp
 
 from stonesoup.base import Property
+from stonesoup.functions import logsumexp
 from stonesoup.hypothesiser.simple import SimpleHypothesiser
 from stonesoup.initiator.base import ParticleInitiator
 from stonesoup.predictor.particle import SMCPHDPredictor

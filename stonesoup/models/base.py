@@ -2,11 +2,10 @@ from abc import abstractmethod
 from typing import TYPE_CHECKING, Union
 
 import numpy as np
-from scipy.stats import multivariate_normal
 
 from ..base import Base
 from ..random import RandomMixIn
-from ..functions import jacobian as compute_jac
+from ..functions import jacobian as compute_jac, gaussian_logpdf
 from ..types.array import StateVector, StateVectors, CovarianceMatrix
 from ..types.numeric import Probability
 from ..types.state import State
@@ -261,14 +260,11 @@ class GaussianModel(RandomMixIn, Model):
         if covar is None or None in covar:
             raise ValueError("Cannot generate rvs from None-type covariance")
 
-        noise = multivariate_normal.rvs(
-            np.zeros(self.ndim), covar, num_samples,
-            random_state=self._get_random_state(random_state, default_random_state))
-
-        noise = np.atleast_2d(noise)
-
-        if self.ndim > 1:
-            noise = noise.T  # numpy.rvs method squeezes 1-dimensional matrices to integers
+        # Same draw as scipy.stats.multivariate_normal.rvs (which calls this), without the
+        # overhead of SciPy's per-call validation and eigendecomposition
+        rng = self._get_random_state(random_state, default_random_state)
+        noise = rng.multivariate_normal(
+            np.zeros(self.ndim), np.asarray(covar, dtype=np.float64), num_samples).T
 
         if num_samples == 1:
             return noise.view(StateVector)
@@ -335,9 +331,8 @@ class GaussianModel(RandomMixIn, Model):
 
         # Calculate difference before to handle custom types (mean defaults to zero)
         # This is required as log pdf converts arrays to floats
-        likelihood = np.atleast_1d(
-            multivariate_normal.logpdf((state1.state_vector - self.function(state2, **kwargs)).T,
-                                       cov=covar))
+        likelihood = gaussian_logpdf(
+            state1.state_vector - self.function(state2, **kwargs), covar)
 
         if len(likelihood) == 1:
             likelihood = likelihood[0]

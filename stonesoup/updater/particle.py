@@ -5,14 +5,13 @@ from ..functions.caching import instance_lru_cache
 
 import numpy as np
 from scipy.linalg import inv
-from scipy.special import logsumexp
 
 from stonesoup.sensor.sensor import Sensor
 
 from .base import Updater
 from .kalman import KalmanUpdater, ExtendedKalmanUpdater
 from ..base import Property
-from ..functions import cholesky_eps, sde_euler_maruyama_integration
+from ..functions import cholesky_eps, logsumexp, sde_euler_maruyama_integration
 from ..models.measurement import MeasurementModel
 from ..predictor.particle import MultiModelPredictor, RaoBlackwellisedMultiModelPredictor
 from ..random import RandomMixIn

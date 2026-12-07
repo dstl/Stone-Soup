@@ -2,11 +2,11 @@ import copy
 from collections.abc import Collection
 
 import numpy as np
-from scipy.special import logsumexp
 from scipy.stats import multivariate_normal
 
 from .base import Tracker
 from ..base import Property
+from ..functions import logsumexp
 from ..reader import DetectionReader
 from ..updater import Updater
 from ..types.state import GaussianState

@@ -13,7 +13,7 @@ from ...types.numeric import Probability
 
 from ...functions import block_diag, cart2pol, pol2cart, \
     cart2sphere, sphere2cart, cart2angles, \
-    build_rotation_matrix, cart2az_el_rg, az_el_rg2cart
+    build_rotation_matrix, cart2az_el_rg, az_el_rg2cart, gaussian_logpdf
 from ...types.array import StateVector, CovarianceMatrix, StateVectors
 from ...types.angle import Bearing, Elevation, Azimuth
 from ..base import LinearModel, GaussianModel, ReversibleModel
@@ -171,7 +171,7 @@ class _AngleNonLinearGaussianMeasurement(NonLinearGaussianMeasurement):
             if mod_angle is not None:
                 vector[dim, :] = mod_angle(vector[dim, :])
 
-        likelihood = np.atleast_1d(multivariate_normal.logpdf(vector.T, cov=covar))
+        likelihood = gaussian_logpdf(vector, covar)
 
         if len(likelihood) == 1:
             likelihood = likelihood[0]
