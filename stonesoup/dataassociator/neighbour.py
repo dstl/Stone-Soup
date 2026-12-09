@@ -8,8 +8,8 @@ from .base import DataAssociator
 from ..base import Property
 from ..hypothesiser import Hypothesiser
 from ..types.orderedset import OrderedSet
-from ..types.hypothesis import SingleDistanceHypothesis, SingleHypothesis, \
-    JointHypothesis, ProbabilityHypothesis
+from ..types.hypothesis import SingleDistanceHypothesis, JointHypothesis, \
+    ProbabilityHypothesis
 
 
 def _finite_missed_distances(hypotheses):
@@ -246,50 +246,43 @@ class GNNWith2DAssignment(DataAssociator):
         if not detected_tracks:
             return associations
 
-        # Convert sets to indexable lists
-        detections = list(detections)
+        # Locate each detection's column once, rather than searching the list per hypothesis
+        n_detections = len(detections)
+        detection_index = {detection: k for k, detection in enumerate(detections)}
 
-        # Generate 2d array "matrix" of hypotheses mapping track to detection
-        hypothesis_matrix = np.empty(
-            (len(detected_tracks), len(detections) + len(detected_tracks)),
-            SingleHypothesis)
+        # Single pass over the hypotheses, collecting the (row, column, score) of each.
+        # Columns are the detections, followed by one missed detection column per track.
+        rows, columns, scores, row_hypotheses = [], [], [], []
+        hypothesis_types = set()
         for i, track in enumerate(detected_tracks):
-            row = np.empty(
-                (hypothesis_matrix.shape[1]), SingleHypothesis)
+            column_hypotheses = {}
             for hypothesis in hypotheses[track]:
-                if not hypothesis:
-                    row[len(detections) + i] = hypothesis
-                else:
-                    row[detections.index(hypothesis.measurement)] = hypothesis
-            hypothesis_matrix[i] = row
+                is_probability = isinstance(hypothesis, ProbabilityHypothesis)
+                hypothesis_types.add(is_probability)
+                column = detection_index[hypothesis.measurement] if hypothesis \
+                    else n_detections + i
+                rows.append(i)
+                columns.append(column)
+                scores.append(
+                    hypothesis.probability if is_probability else hypothesis.distance)
+                # Later hypotheses for the same column replace earlier ones
+                column_hypotheses[column] = hypothesis
+            row_hypotheses.append(column_hypotheses)
 
         # Determine type of hypothesis used, probability or distance
         # Probability is a maximise problem, distance is a minimise problem
         # Mixed hypotheses cannot be computed at this time
-        hypothesis_types = {
-            isinstance(hypothesis, ProbabilityHypothesis)
-            for row in hypothesis_matrix for hypothesis in row
-            if hypothesis is not None}
         if len(hypothesis_types) > 1:
             raise RuntimeError(
                 "2d assignment does not support mixed hypothesis types")
         probability_flag = hypothesis_types.pop()
 
-        # Generate 2d array "matrix" of distances
-        # Use probabilities instead for probability based hypotheses
-        distance_matrix = np.empty(hypothesis_matrix.shape)
-        for x in range(hypothesis_matrix.shape[0]):
-            for y in range(hypothesis_matrix.shape[1]):
-                if hypothesis_matrix[x][y] is None:
-                    distance_matrix[x][y] = -np.inf if probability_flag \
-                        else np.inf
-                else:
-                    if probability_flag:
-                        distance_matrix[x][y] = \
-                            hypothesis_matrix[x][y].probability
-                    else:
-                        distance_matrix[x][y] = \
-                            hypothesis_matrix[x][y].distance
+        # Generate 2d array "matrix" of distances (probabilities for probability based
+        # hypotheses), with absent track-detection pairs scored as least favourable
+        distance_matrix = np.full(
+            (len(detected_tracks), n_detections + len(detected_tracks)),
+            -np.inf if probability_flag else np.inf)
+        distance_matrix[rows, columns] = np.asarray(scores, dtype=float)
 
         # Use "shortest path" assignment algorithm on distance matrix
         # to assign tracks to nearest detection
@@ -301,7 +294,8 @@ class GNNWith2DAssignment(DataAssociator):
             raise RuntimeError("Assignment was not feasible")
 
         # Generate dict of key/value pairs
-        for j, track in enumerate(detected_tracks):
-            associations[track] = hypothesis_matrix[j][col4row[j]]
+        for track, column_hypotheses, column in zip(
+                detected_tracks, row_hypotheses, col4row.tolist()):
+            associations[track] = column_hypotheses[column]
 
         return associations
