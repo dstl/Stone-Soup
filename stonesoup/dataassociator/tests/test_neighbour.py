@@ -10,7 +10,7 @@ from ...hypothesiser.base import Hypothesiser
 from ...hypothesiser.distance import DistanceHypothesiser
 from ...measures import Mahalanobis
 from ...types.detection import Detection, MissedDetection
-from ...types.hypothesis import SingleProbabilityHypothesis
+from ...types.hypothesis import SingleDistanceHypothesis, SingleProbabilityHypothesis
 from ...types.multihypothesis import MultipleHypothesis
 from ...types.numeric import Probability
 from ...types.orderedset import OrderedSet
@@ -89,6 +89,9 @@ def test_infinite_missed_distance(associator_class, predictor, updater):
     assert associations[tracks[-1]].measurement is detection
     assert not associations[tracks[0]]
     assert not associations[tracks[1]]
+    # Hypotheses must not be modified
+    assert associations[tracks[0]].distance == np.inf
+    assert associations[tracks[1]].distance == np.inf
 
 
 def test_probability_gnn(probability_associator):
@@ -114,20 +117,27 @@ def test_probability_gnn(probability_associator):
     assert len(associated_measurements) == len(set(associated_measurements))
 
 
-class FixedProbabilityHypothesiser(Hypothesiser):
-    """Hypothesiser returning fixed probabilities, from (track, detection) pairs, with
-    detection ``None`` the missed detection"""
-    probabilities: dict = Property()
+class FixedHypothesiser(Hypothesiser):
+    """Hypothesiser returning fixed probabilities or distances, from (track, detection)
+    pairs, with detection ``None`` the missed detection"""
+    scores: dict = Property()
+    probability: bool = Property(default=True)
 
     def hypothesise(self, track, detections, timestamp, **kwargs):
         prediction = GaussianStatePrediction(
             track.state_vector, track.covar, timestamp=timestamp)
-        return MultipleHypothesis([
-            SingleProbabilityHypothesis(
-                prediction, detection if detection is not None else MissedDetection(),
-                probability=Probability(probability))
-            for (hyp_track, detection), probability in self.probabilities.items()
-            if hyp_track is track])
+        hypotheses = []
+        for (hyp_track, detection), score in self.scores.items():
+            if hyp_track is not track:
+                continue
+            measurement = detection if detection is not None else MissedDetection()
+            if self.probability:
+                hypotheses.append(SingleProbabilityHypothesis(
+                    prediction, measurement, probability=Probability(score)))
+            else:
+                hypotheses.append(SingleDistanceHypothesis(
+                    prediction, measurement, distance=score))
+        return MultipleHypothesis(hypotheses)
 
 
 @pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
@@ -139,9 +149,75 @@ def test_probability_gnn_maximises_product(associator_class):
     t2 = Track([GaussianState([[1]], [[1]], timestamp)])
     d1 = Detection([[0]], timestamp)
     d2 = Detection([[1]], timestamp)
-    hypothesiser = FixedProbabilityHypothesiser({
+    hypothesiser = FixedHypothesiser({
         (t1, None): 1e-3, (t1, d1): 0.9, (t1, d2): 0.45,
         (t2, None): 1e-3, (t2, d1): 0.45, (t2, d2): 0.1,
+    })
+
+    associations = associator_class(hypothesiser).associate(
+        OrderedSet([t1, t2]), OrderedSet([d1, d2]), timestamp)
+
+    assert associations[t1].measurement is d2
+    assert associations[t2].measurement is d1
+
+
+@pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
+def test_infinite_missed_distance_prefers_detections(associator_class):
+    # Infinite missed distance must be replaced by a distance large enough that missing
+    # t2 (1 + missed) isn't preferred over detecting both tracks (10 + 2)
+    timestamp = datetime.datetime.now()
+    t1 = Track([GaussianState([[0]], [[1]], timestamp)])
+    t2 = Track([GaussianState([[1]], [[1]], timestamp)])
+    d1 = Detection([[0]], timestamp)
+    d2 = Detection([[1]], timestamp)
+    hypothesiser = FixedHypothesiser({
+        (t1, None): np.inf, (t1, d1): 1, (t1, d2): 10,
+        (t2, None): np.inf, (t2, d1): 2,
+    }, probability=False)
+
+    associations = associator_class(hypothesiser).associate(
+        OrderedSet([t1, t2]), OrderedSet([d1, d2]), timestamp)
+
+    assert associations[t1].measurement is d2
+    assert associations[t2].measurement is d1
+
+
+@pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
+def test_zero_missed_probability(associator_class):
+    # Missed detection probability of zero (e.g. probabilities of detection and gating of
+    # one) must not make assignment infeasible when a track must be missed. Every joint
+    # probability is zero, so fewer zero probability hypotheses is preferred, then the
+    # greater remaining probability.
+    timestamp = datetime.datetime.now()
+    t1 = Track([GaussianState([[0]], [[1]], timestamp)])
+    t2 = Track([GaussianState([[1]], [[1]], timestamp)])
+    d1 = Detection([[1]], timestamp)
+    hypothesiser = FixedHypothesiser({
+        (t1, None): 0, (t1, d1): 0.2,
+        (t2, None): 0, (t2, d1): 0.6,
+    })
+
+    associations = associator_class(hypothesiser).associate(
+        OrderedSet([t1, t2]), OrderedSet([d1]), timestamp)
+
+    assert not associations[t1]
+    assert associations[t2].measurement is d1
+    # Hypotheses must not be modified
+    assert associations[t1].probability == 0
+
+
+@pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
+def test_zero_missed_probability_prefers_detections(associator_class):
+    # As with infinite missed distances, a zero missed probability must be less favourable
+    # than detecting both tracks, even with small detection probabilities
+    timestamp = datetime.datetime.now()
+    t1 = Track([GaussianState([[0]], [[1]], timestamp)])
+    t2 = Track([GaussianState([[1]], [[1]], timestamp)])
+    d1 = Detection([[0]], timestamp)
+    d2 = Detection([[1]], timestamp)
+    hypothesiser = FixedHypothesiser({
+        (t1, None): 0, (t1, d1): 1, (t1, d2): 1e-10,
+        (t2, None): 0, (t2, d1): 1e-5,
     })
 
     associations = associator_class(hypothesiser).associate(
