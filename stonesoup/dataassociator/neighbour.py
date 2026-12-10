@@ -194,6 +194,11 @@ class GNNWith2DAssignment(DataAssociator):
     Global Nearest Neighbour method, utilising a 2D matrix of
     distances and a "shortest path" assignment algorithm.
 
+    For distance based hypotheses the sum of distances is minimised. For probability
+    based hypotheses the product of probabilities (the joint probability) is maximised,
+    by maximising the sum of log probabilities, consistent with
+    :class:`~.GlobalNearestNeighbour`.
+
     Note
     ----
     Infinite missed detection distances (the default of :class:`~.DistanceHypothesiser`)
@@ -264,7 +269,7 @@ class GNNWith2DAssignment(DataAssociator):
                 rows.append(i)
                 columns.append(column)
                 scores.append(
-                    hypothesis.probability if is_probability else hypothesis.distance)
+                    np.log(hypothesis.probability) if is_probability else hypothesis.distance)
                 # Later hypotheses for the same column replace earlier ones
                 column_hypotheses[column] = hypothesis
             row_hypotheses.append(column_hypotheses)
@@ -277,7 +282,7 @@ class GNNWith2DAssignment(DataAssociator):
                 "2d assignment does not support mixed hypothesis types")
         probability_flag = hypothesis_types.pop()
 
-        # Generate 2d array "matrix" of distances (probabilities for probability based
+        # Generate 2d array "matrix" of distances (log probabilities for probability based
         # hypotheses), with absent track-detection pairs scored as least favourable
         distance_matrix = np.full(
             (len(detected_tracks), n_detections + len(detected_tracks)),
