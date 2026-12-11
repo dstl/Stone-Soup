@@ -20,6 +20,42 @@ from ..base import LinearModel, GaussianModel, ReversibleModel
 from .base import MeasurementModel
 
 
+# Analytic Jacobian helpers. These take Python floats, so that a singularity (e.g. a target at
+# the sensor position) raises :class:`ZeroDivisionError`, rather than giving infinite or NaN
+# values, letting the caller fall back to a finite difference approximation.
+
+def _polar_jacobian(x, y):
+    """Jacobian of bearing :math:`\\phi` and range :math:`r` (rows) with respect to Cartesian
+    :math:`x, y` (columns), as per :func:`~.cart2pol`."""
+    rho2 = x*x + y*y
+    rho = sqrt(rho2)
+    return np.array([[-y/rho2, x/rho2],
+                     [x/rho, y/rho]])
+
+
+def _spherical_jacobian(x, y, z):
+    """Jacobian of elevation :math:`\\theta`, bearing :math:`\\phi` and range :math:`r` (rows)
+    with respect to Cartesian :math:`x, y, z` (columns), as per :func:`~.cart2sphere`."""
+    rxy2 = x*x + y*y
+    rxy = sqrt(rxy2)
+    r2 = rxy2 + z*z
+    r = sqrt(r2)
+    rxy_r2 = rxy * r2
+    return np.array([[-x*z/rxy_r2, -y*z/rxy_r2, rxy/r2],
+                     [-y/rxy2, x/rxy2, 0.],
+                     [x/r, y/r, z/r]])
+
+
+def _range_rate_jacobian(pos, vel):
+    """Jacobian of range rate :math:`\\dot{r}=\\mathbf{p}\\cdot\\mathbf{v}/\\|\\mathbf{p}\\|`
+    with respect to relative position :math:`\\mathbf{p}` and velocity :math:`\\mathbf{v}`, as
+    a tuple of two 1D arrays. The range rate is invariant to rotation, so these can be in
+    either the world or sensor frame."""
+    inv_r = 1 / sqrt(float(pos @ pos))  # Python float division, so raises if zero
+    unit = pos * inv_r
+    return (vel - float(unit @ vel)*unit) * inv_r, unit
+
+
 class CombinedReversibleGaussianMeasurementModel(ReversibleModel, GaussianModel, MeasurementModel):
     r"""Combine multiple models into a single model by stacking them.
 
@@ -156,6 +192,54 @@ class _AngleNonLinearGaussianMeasurement(NonLinearGaussianMeasurement):
     def rvs(self, num_samples=1, **kwargs) -> Union[StateVector, StateVectors]:
         return self._typed_vector() + super().rvs(num_samples, **kwargs)
 
+    def jacobian(self, state, **kwargs):
+        """Model jacobian matrix :math:`H_{jac}`
+
+        This is calculated analytically, except where the model function isn't differentiable
+        (e.g. a target at the sensor position, where bearing is undefined), where a finite
+        difference approximation is used instead.
+
+        Parameters
+        ----------
+        state : :class:`~.State`
+            An input state
+
+        Returns
+        -------
+        :class:`numpy.ndarray` of shape (:py:attr:`~ndim_meas`, \
+        :py:attr:`~ndim_state`)
+            The model jacobian matrix evaluated around the given state vector.
+
+        Note
+        ----
+        The analytic Jacobian is calculated by the private method ``_jacobian()``. Subclasses
+        which change the model function (e.g. overriding :meth:`function`) should also override
+        ``_jacobian()``, either to calculate their own analytic Jacobian, or to raise
+        :class:`NotImplementedError` to use a finite difference approximation instead.
+        """
+        try:
+            return self._jacobian(state, **kwargs)
+        except (NotImplementedError, ZeroDivisionError):
+            return super().jacobian(state, **kwargs)
+
+    def _jacobian(self, state, **kwargs):
+        # Analytic Jacobian, taking the same arguments and returning the same as `jacobian`.
+        # Raise ZeroDivisionError where undefined (e.g. at a singularity), or
+        # NotImplementedError if there is no analytic Jacobian, to fall back to a finite
+        # difference approximation.
+        raise NotImplementedError
+
+    def _offset_position(self, state, ndim=3):
+        """Position of target relative to sensor in world frame, as a 1D float array"""
+        mapping = self.mapping[:ndim]
+        return (np.asarray(state.state_vector, dtype=np.float64)[mapping, 0]
+                - np.asarray(self.translation_offset, dtype=np.float64)[:ndim, 0])
+
+    def _offset_velocity(self, state):
+        """Velocity of target relative to sensor in world frame, as a 1D float array"""
+        return (np.asarray(state.state_vector, dtype=np.float64)[self.velocity_mapping, 0]
+                - np.asarray(self.velocity, dtype=np.float64)[:, 0])
+
     def logpdf(self, state1, state2, **kwargs) -> Union[float, np.ndarray]:
         covar = self.covar(**kwargs)
 
@@ -273,6 +357,12 @@ class CartesianToElevationBearingRange(_AngleNonLinearGaussianMeasurement, Rever
         rho, phi, theta = cart2sphere(xyz_rot[0, :], xyz_rot[1, :], xyz_rot[2, :])
 
         return StateVectors([theta, phi, rho]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        x, y, z = (self.rotation_matrix @ self._offset_position(state)).tolist()
+        jac = np.zeros((3, self.ndim_state))
+        jac[:, self.mapping] = _spherical_jacobian(x, y, z) @ self.rotation_matrix
+        return jac
 
     def inverse_function(self, detection, **kwargs) -> Union[StateVector, StateVectors]:
         # Cast to float to drop the angle types, which don't survive the conversion below
@@ -414,6 +504,14 @@ class CartesianToBearingRange(_AngleNonLinearGaussianMeasurement, ReversibleMode
         rho, phi = cart2pol(*xyz_rot[:2, :])
         return StateVectors([phi, rho]) + noise
 
+    def _jacobian(self, state, **kwargs):
+        # Target z is taken as zero, so only the x-y block of the rotation applies
+        rotation = self.rotation_matrix[:2, :2]
+        x, y = (rotation @ self._offset_position(state, 2)).tolist()
+        jac = np.zeros((2, self.ndim_state))
+        jac[:, self.mapping[:2]] = _polar_jacobian(x, y) @ rotation
+        return jac
+
     @staticmethod
     def _typed_vector():
         return np.array([[Bearing(0)], [0.]])
@@ -515,6 +613,12 @@ class Cartesian3DToBearingRange(_AngleNonLinearGaussianMeasurement):
 
         return StateVectors([phi, rho]) + noise
 
+    def _jacobian(self, state, **kwargs):
+        x, y, z = (self.rotation_matrix @ self._offset_position(state)).tolist()
+        jac = np.zeros((2, self.ndim_state))
+        jac[:, self.mapping] = _spherical_jacobian(x, y, z)[1:, :] @ self.rotation_matrix
+        return jac
+
     @staticmethod
     def _typed_vector():
         return np.array([[Bearing(0.)], [0.]])
@@ -611,6 +715,12 @@ class CartesianToElevationBearing(_AngleNonLinearGaussianMeasurement):
 
         return StateVectors([theta, phi]) + noise
 
+    def _jacobian(self, state, **kwargs):
+        x, y, z = (self.rotation_matrix @ self._offset_position(state)).tolist()
+        jac = np.zeros((2, self.ndim_state))
+        jac[:, self.mapping] = _spherical_jacobian(x, y, z)[:2, :] @ self.rotation_matrix
+        return jac
+
     @staticmethod
     def _typed_vector():
         return np.array([[Elevation(0.)], [Bearing(0.)]])
@@ -679,6 +789,15 @@ class Cartesian2DToBearing(_AngleNonLinearGaussianMeasurement):
         _, phi = cart2pol(*xyz_rot[:2, :])
 
         return StateVectors([phi]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        # Target z is taken as zero, so only the x-y block of the rotation applies
+        rotation = self.rotation_matrix[:2, :2]
+        x, y = (rotation @ self._offset_position(state, 2)).tolist()
+        rho2 = x*x + y*y
+        jac = np.zeros((1, self.ndim_state))
+        jac[:, self.mapping[:2]] = np.array([[-y/rho2, x/rho2]]) @ rotation
+        return jac
 
     @staticmethod
     def _typed_vector():
@@ -792,6 +911,15 @@ class CartesianToBearingRangeRate(_AngleNonLinearGaussianMeasurement):
         rr = np.einsum('ij,ij->j', xy_pos, xy_vel) / np.linalg.norm(xy_pos, axis=0)
 
         return StateVectors([phi, rho, rr]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        pos = self._offset_position(state)
+        x, y, z = (self.rotation_matrix @ pos).tolist()
+        jac = np.zeros((3, self.ndim_state))
+        jac[:2, self.mapping] = _spherical_jacobian(x, y, z)[1:, :] @ self.rotation_matrix
+        jac[2, self.mapping], jac[2, self.velocity_mapping] = _range_rate_jacobian(
+            pos, self._offset_velocity(state))
+        return jac
 
     @staticmethod
     def _typed_vector():
@@ -922,6 +1050,16 @@ class CartesianToBearingRangeRate2D(_AngleNonLinearGaussianMeasurement):
         rr = np.einsum('ij,ij->j', xy_pos, xy_vel) / np.linalg.norm(xy_pos, axis=0)
 
         return StateVectors([phi, rho, rr]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        rotation = self.rotation_matrix[:2, :2]
+        pos = self._offset_position(state, 2)
+        x, y = (rotation @ pos).tolist()
+        jac = np.zeros((3, self.ndim_state))
+        jac[:2, self.mapping] = _polar_jacobian(x, y) @ rotation
+        jac[2, self.mapping], jac[2, self.velocity_mapping] = _range_rate_jacobian(
+            pos, self._offset_velocity(state))
+        return jac
 
     @staticmethod
     def _typed_vector():
@@ -1063,91 +1201,13 @@ class CartesianToElevationBearingRangeRate(_AngleNonLinearGaussianMeasurement, R
     def _typed_vector():
         return np.array([[Elevation(0)], [Bearing(0)], [0.], [0.]])
 
-    def jacobian(self, state, **kwargs):
-        """Model jacobian matrix :math:`H_{jac}`
-
-        Parameters
-        ----------
-        state : :class:`~.State`
-            An input state
-
-        Returns
-        -------
-        :class:`numpy.ndarray` of shape (:py:attr:`~ndim_meas`, \
-        :py:attr:`~ndim_state`)
-            The model jacobian matrix evaluated around the given state vector.
-        """
-        # Account for origin offset in position to enable range and angles to be determined
-        xyz_pos = state.state_vector[self.mapping, :] - self.translation_offset
-
-        # Determine the net velocity component in the engagement
-        xyz_vel = state.state_vector[self.velocity_mapping, :] - self.velocity
-
-        # Rotate into RADAR coordinate system to linearize around the correct
-        # state
-        xyz_pos = self.rotation_matrix @ xyz_pos
-        xyz_vel = self.rotation_matrix @ xyz_vel
-
-        jac = np.zeros((4, self.ndim_state), dtype=np.float64)
-
-        x, y, z = xyz_pos
-        vx, vy, vz = xyz_vel
-        x2, y2, z2 = x ** 2, y ** 2, z ** 2
-        x2y2 = x2 + y2
-        r2 = x2y2 + z2
-        r = sqrt(r2)
-        sqrt_x2_y2 = sqrt(x2y2)
-        r32 = r2 * r
-
-        # Jacobian encodes partial derivatives of measurement vector components
-        # Y = <theta, phi, r, rdot> against state vector
-        # X = <x, vx, y, vy, z, vz> or <x, vx, ax, y, vy, ay, z, vz, az>.
-
-        # dtheta/dx
-        sqrt_x2_y2r2 = sqrt_x2_y2 * r2
-        jac[0, self.mapping[0]] = -(x * z) / (sqrt_x2_y2r2)
-
-        # dtheta/dy
-        jac[0, self.mapping[1]] = -(y * z) / (sqrt_x2_y2r2)
-
-        # dtheta/dz
-        jac[0, self.mapping[2]] = sqrt_x2_y2 / r2
-
-        # dphi/dx
-        jac[1, self.mapping[0]] = - y / (x2y2)
-
-        # dphi/dy
-        jac[1, self.mapping[1]] = x / (x2y2)
-
-        # dphi/dz = 0
-
-        # dr/dx and drdot/dvx
-        jac[2, self.mapping[0]] = jac[3, self.velocity_mapping[0]] = x / r
-
-        # dr/dy and drdot/dvy
-        jac[2, self.mapping[1]] = jac[3, self.velocity_mapping[1]] = y / r
-
-        # dr/dz and drdot/dvz
-        jac[2, self.mapping[2]] = jac[3, self.velocity_mapping[2]] = z / r
-
-        vx_x, vy_y, vz_z = vx * x, vy * y, vz * z
-
-        # drdot/dx
-        jac[3, self.mapping[0]] = (-x * (vy_y + vz_z) + vx * (y2 + z2)) / r32
-
-        # drdot/dy
-        jac[3, self.mapping[1]] = (vy * (x2 + z2) - y * (vx_x + vz_z)) / r32
-
-        # drdot/dz
-        jac[3, self.mapping[2]] = (vz * x2y2 - (vx_x + vy_y) * z) / r32
-
-        # Up to this point, the Jacobian has been with respect to the state
-        # vector after rotating into the RADAR coordinate system. However, we
-        # want the Jacobian with respect to world state vector, so we must post
-        # multiply Jacobian by the RADAR rotation matrix.
-        jac[:, self.mapping] = jac[:, self.mapping] @ self.rotation_matrix
-        jac[:, self.velocity_mapping] = jac[:, self.velocity_mapping] @ self.rotation_matrix
-
+    def _jacobian(self, state, **kwargs):
+        pos = self._offset_position(state)
+        x, y, z = (self.rotation_matrix @ pos).tolist()
+        jac = np.zeros((4, self.ndim_state))
+        jac[:3, self.mapping] = _spherical_jacobian(x, y, z) @ self.rotation_matrix
+        jac[3, self.mapping], jac[3, self.velocity_mapping] = _range_rate_jacobian(
+            pos, self._offset_velocity(state))
         return jac
 
 
@@ -1285,6 +1345,45 @@ class CartesianToElevationRateBearingRateRangeRate(_AngleNonLinearGaussianMeasur
                              elevationDot,
                              azimuthDot,
                              rDot]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        # Work in the sensor frame, as the angle rates aren't invariant to rotation
+        pos = self.rotation_matrix @ self._offset_position(state)
+        vel = self.rotation_matrix @ self._offset_velocity(state)
+        x, y, z = pos.tolist()
+        vx, vy, vz = vel.tolist()
+
+        rxy2 = x*x + y*y
+        rxy = sqrt(rxy2)
+        r2 = rxy2 + z*z
+        rxy_dot = (x*vx + y*vy) / rxy
+        el_dot = (vz*rxy - z*rxy_dot) / r2
+        az_dot = (vy*x - vx*y) / rxy2
+
+        jac_pos = np.zeros((6, 3))
+        jac_vel = np.zeros((6, 3))
+        jac_pos[:3, :] = _spherical_jacobian(x, y, z)
+
+        # Elevation rate: (vz*rxy - z*rxy_dot)/r^2, with numerator derivatives d_num
+        d_rxy_dot_dx = (vx - rxy_dot*x/rxy) / rxy
+        d_rxy_dot_dy = (vy - rxy_dot*y/rxy) / rxy
+        d_num = (vz*x/rxy - z*d_rxy_dot_dx, vz*y/rxy - z*d_rxy_dot_dy, -rxy_dot)
+        jac_pos[3, :] = [(d_num[0] - 2*x*el_dot) / r2,
+                         (d_num[1] - 2*y*el_dot) / r2,
+                         (d_num[2] - 2*z*el_dot) / r2]
+        jac_vel[3, :] = [-z*x/(rxy*r2), -z*y/(rxy*r2), rxy/r2]
+
+        # Azimuth rate: (vy*x - vx*y)/rxy^2
+        jac_pos[4, :] = [(vy - 2*x*az_dot) / rxy2, (-vx - 2*y*az_dot) / rxy2, 0.]
+        jac_vel[4, :] = [-y/rxy2, x/rxy2, 0.]
+
+        # Range rate
+        jac_pos[5, :], jac_vel[5, :] = _range_rate_jacobian(pos, vel)
+
+        jac = np.zeros((6, self.ndim_state))
+        jac[:, self.mapping] = jac_pos @ self.rotation_matrix
+        jac[:, self.velocity_mapping] = jac_vel @ self.rotation_matrix
+        return jac
 
     def inverse_function(self, detection, **kwargs) -> Union[StateVector, StateVectors]:
         # Theta: elevation
@@ -1621,6 +1720,21 @@ class CartesianToAzimuthElevationRange(_AngleNonLinearGaussianMeasurement, Rever
         phi, theta, rho = cart2az_el_rg(xyz_rot[0, :], xyz_rot[1, :], xyz_rot[2, :])
 
         return StateVectors([phi, theta, rho]) + noise
+
+    def _jacobian(self, state, **kwargs):
+        x, y, z = (self.rotation_matrix @ self._offset_position(state)).tolist()
+        x2, y2, z2 = x*x, y*y, z*z
+        r2 = x2 + y2 + z2
+        r = sqrt(r2)
+        # Derivatives of asin(x/r) and asin(y/r), singular along the x and y axes respectively
+        r2_ryz = r2 * sqrt(y2 + z2)
+        r2_rxz = r2 * sqrt(x2 + z2)
+        jac = np.zeros((3, self.ndim_state))
+        jac[:, self.mapping] = np.array([
+            [(y2 + z2)/r2_ryz, -x*y/r2_ryz, -x*z/r2_ryz],
+            [-x*y/r2_rxz, (x2 + z2)/r2_rxz, -y*z/r2_rxz],
+            [x/r, y/r, z/r]]) @ self.rotation_matrix
+        return jac
 
     def inverse_function(self, detection, **kwargs) -> Union[StateVector, StateVectors]:
         # Cast to float to drop the angle types, which don't survive the conversion below
