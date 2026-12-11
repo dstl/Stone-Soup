@@ -181,32 +181,35 @@ class KalmanSmoother(Smoother):
         except (ValueError, TypeError):
             start = 1
 
-        subsq_state = track[-1]
-        smoothed_states = [subsq_state]
+        next_state = track[-1]
+        next_smoothed_state = track[-1]
+        smoothed_states = [next_smoothed_state]
         for state in reversed(track[start:-1]):
 
             # Delta t
-            time_interval = subsq_state.timestamp - state.timestamp
+            time_interval = next_state.timestamp - state.timestamp
 
-            # Retrieve the prediction from the subsequent (k+1th) timestep accessed previously
-            prediction = self._prediction(subsq_state)
+            # prediction for the subsequent (k+1th) timestep from the original track
+            prediction = self._prediction(next_state)
             # The smoothing gain, mean and covariance
             ksmooth_gain = self._smooth_gain(
                 state, prediction, time_interval=time_interval, **kwargs
             )
             smooth_mean = state.state_vector + ksmooth_gain @ (
-                subsq_state.state_vector - prediction.state_vector
+                next_smoothed_state.state_vector - prediction.state_vector
             )
             smooth_covar = (
                 state.covar
-                + ksmooth_gain @ (subsq_state.covar - prediction.covar) @ ksmooth_gain.T
+                + ksmooth_gain @ (next_smoothed_state.covar - prediction.covar) @ ksmooth_gain.T
             )
 
-            # Create a new type called SmoothedState?
+            # k+1 smoothed state
+            next_smoothed_state = type(state).from_state(state, smooth_mean, smooth_covar)
 
-            subsq_state = type(state).from_state(state, smooth_mean, smooth_covar)
+            smoothed_states.insert(0, next_smoothed_state)
 
-            smoothed_states.insert(0, subsq_state)
+            # Original unsmoothed state
+            next_state = state
 
         if start == 1:
             smoothed_states.insert(0, track[0])

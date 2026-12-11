@@ -163,3 +163,27 @@ def test_stochastic_integration_seeding():
         lambda seed: StochasticIntegrationSmoother(trans_model, SIorder=3, seed=seed),
         lambda smoother, random_state: [
             state.covar for state in smoother.smooth(track, random_state=random_state)])
+
+
+def test_smoother_with_missed_detections(smoother_class):
+    """Check states before missed detections (predictions in the track) are smoothed."""
+    start = datetime(2026, 1, 1)
+    trans_model = ConstantVelocity(noise_diff_coeff=0.5)
+    predictor = KalmanPredictor(trans_model)
+    updater = KalmanUpdater(LinearGaussian(ndim_state=2, mapping=[0], noise_covar=[[1.]]))
+
+    track = Track([GaussianState([[0], [1]], np.diag([10, 10]), timestamp=start)])
+    # None is mimicking a missed detection
+    for i, measurement in enumerate([1.2, 1.9, None, None, 5.3, 5.8, None, 8.1], 1):
+        prediction = predictor.predict(track[-1], timestamp=start + timedelta(seconds=i))
+        if measurement is None:
+            track.append(prediction)
+        else:
+            detection = Detection([[measurement]], timestamp=prediction.timestamp)
+            track.append(updater.update(SingleHypothesis(prediction, detection)))
+
+    smoothed_track = smoother_class(transition_model=trans_model).smooth(track)
+    # Every state (except the prior and last) has a later measurement, so smoothing must
+    # reduce its uncertainty
+    for state, smoothed_state in zip(track[1:-1], smoothed_track[1:-1]):
+        assert np.trace(smoothed_state.covar) < np.trace(state.covar)
