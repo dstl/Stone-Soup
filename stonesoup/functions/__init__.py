@@ -195,7 +195,8 @@ def jacobian(fun, x, **kwargs):
 
     # For numerical reasons the step size needs to large enough. Aim for 1e-8
     # relative to spacing between floating point numbers for each dimension
-    delta = 1e8*np.spacing(x.state_vector.astype(np.float64).ravel())
+    # (absolute, as spacing is negative for negative values)
+    delta = 1e8*np.abs(np.spacing(x.state_vector.astype(np.float64).ravel()))
     # But at least 1e-8
     # TODO: Is this needed? If not, note special case at zero.
     delta[delta < 1e-8] = 1e-8
