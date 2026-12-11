@@ -164,6 +164,23 @@ def test_jacobian_large_values():
     assert np.allclose(jac, np.array([[2e10, 0.0], [0.0, 2.0]]))
 
 
+@pytest.mark.parametrize('sign', [1, -1])
+def test_jacobian_step_size(sign):
+    # Large and negative values check step size is relative to magnitude
+    state = State(StateVector([[sign*1213.], [sign*0.5], [sign*3e7]]))
+
+    def f(x):
+        x0, x1, x2 = x.state_vector[0, :], x.state_vector[1, :], x.state_vector[2, :]
+        return StateVectors([np.sin(x0/1000) * x1, np.exp(x1) * np.sqrt(np.abs(x2)), x0*x2])
+
+    x0, x1, x2 = state.state_vector.ravel()
+    expected = np.array([
+        [np.cos(x0/1000)/1000 * x1, np.sin(x0/1000), 0.],
+        [0., np.exp(x1)*np.sqrt(np.abs(x2)), np.exp(x1)*np.sign(x2)/(2*np.sqrt(np.abs(x2)))],
+        [x2, 0., x0]])
+    assert np.allclose(jacobian(f, state), expected, rtol=1e-6, atol=0)
+
+
 def test_gm_reduce_single():
 
     means = StateVectors([StateVector([1, 2]), StateVector([3, 4]), StateVector([5, 6])])
