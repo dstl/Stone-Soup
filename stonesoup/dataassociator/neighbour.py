@@ -28,10 +28,14 @@ def _replace_infinite_missed_costs(costs, rows, missed, n_rows):
     hypothesis per track, so shifting all costs by the least finite cost, making them
     non-negative, changes the total cost of every joint hypothesis equally. The total
     (shifted) finite cost of any joint hypothesis is then at most the sum over tracks of
-    each track's greatest (shifted) finite cost, which the replacement exceeds (doubled,
-    plus one, as a margin for rounding). Infinite costs of detections are unchanged.
+    each track's greatest (shifted) finite cost. The replacement is double this, as a
+    margin for rounding, or one where it is zero (all finite costs being equal). Costs are
+    shifted, rather than the replacement offset by the least finite cost, as the margin
+    could otherwise be lost to rounding where the least finite cost is large. Infinite
+    costs of detections are unchanged.
 
-    Note this modifies `costs` in place, rather than the hypotheses.
+    Note this modifies `costs` in place (shifting them, if any are replaced), rather than
+    the hypotheses.
 
     Parameters
     ----------
@@ -54,13 +58,12 @@ def _replace_infinite_missed_costs(costs, rows, missed, n_rows):
         return False
 
     finite = np.isfinite(costs)
-    finite_costs = costs[finite]
-    if finite_costs.size:
-        min_cost = finite_costs.min()
+    if np.any(finite):
+        costs -= costs[finite].min()
         track_max_costs = np.full(n_rows, -np.inf)
-        np.maximum.at(track_max_costs, rows[finite], finite_costs)
-        track_max_costs = track_max_costs[np.isfinite(track_max_costs)]
-        costs[infinite_missed] = min_cost + 2*np.sum(track_max_costs - min_cost) + 1
+        np.maximum.at(track_max_costs, rows[finite], costs[finite])
+        max_total_cost = np.sum(track_max_costs[np.isfinite(track_max_costs)])
+        costs[infinite_missed] = 2*max_total_cost if max_total_cost > 0 else 1
     else:
         # Any finite cost will do
         costs[infinite_missed] = 0

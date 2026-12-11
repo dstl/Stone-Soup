@@ -163,6 +163,7 @@ def test_probability_gnn_maximises_product(associator_class):
 
 @pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
 def test_infinite_missed_distance_prefers_detections(associator_class):
+    """Test infinite missed distance isn't preferred over detecting all tracks"""
     # Infinite missed distance must be replaced by a distance large enough that missing
     # t2 (1 + missed) isn't preferred over detecting both tracks (10 + 2)
     timestamp = datetime.datetime.now()
@@ -184,6 +185,7 @@ def test_infinite_missed_distance_prefers_detections(associator_class):
 
 @pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
 def test_zero_missed_probability(associator_class):
+    """Test zero missed probability doesn't make association infeasible or arbitrary"""
     # Missed detection probability of zero (e.g. probabilities of detection and gating of
     # one) must not make assignment infeasible when a track must be missed. Every joint
     # probability is zero, so fewer zero probability hypotheses is preferred, then the
@@ -208,6 +210,7 @@ def test_zero_missed_probability(associator_class):
 
 @pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
 def test_zero_missed_probability_prefers_detections(associator_class):
+    """Test zero missed probability isn't preferred over detecting all tracks"""
     # As with infinite missed distances, a zero missed probability must be less favourable
     # than detecting both tracks, even with small detection probabilities
     timestamp = datetime.datetime.now()
@@ -225,3 +228,25 @@ def test_zero_missed_probability_prefers_detections(associator_class):
 
     assert associations[t1].measurement is d2
     assert associations[t2].measurement is d1
+
+
+@pytest.mark.parametrize('associator_class', [GlobalNearestNeighbour, GNNWith2DAssignment])
+@pytest.mark.parametrize('probability', [False, True], ids=['distance', 'probability'])
+def test_infinite_missed_cost_large_finite_cost(associator_class, probability):
+    """Test missed detection isn't preferred where finite costs are large"""
+    # Replacement missed cost must remain greater than a large finite cost, rather than
+    # being lost to rounding (e.g. 1e17 + 1 == 1e17)
+    timestamp = datetime.datetime.now()
+    track = Track([GaussianState([[0]], [[1]], timestamp)])
+    detection = Detection([[0]], timestamp)
+    if probability:
+        hypothesiser = FixedHypothesiser({
+            (track, None): 0, (track, detection): Probability(-1e17, log_value=True)})
+    else:
+        hypothesiser = FixedHypothesiser({
+            (track, None): np.inf, (track, detection): 1e17}, probability=False)
+
+    associations = associator_class(hypothesiser).associate(
+        OrderedSet([track]), OrderedSet([detection]), timestamp)
+
+    assert associations[track].measurement is detection
