@@ -76,21 +76,22 @@ def test_diekf():
     assert updated_state.hypothesis.prediction == prediction
     assert updated_state.hypothesis.measurement == measurement
 
-    # Check state vector is correct
+    # Check state vector is correct. The turn rate is updated (despite being zero in the
+    # prediction), via its correlation with position introduced by the transition model Jacobian
     assert np.allclose(
         updated_state.state_vector,
-        StateVector([[1.812], [1.211], [0.603], [0.897], [0.]]),
+        StateVector([[1.813], [1.214], [0.602], [0.894], [-0.003]]),
         atol=1e-3)
 
     # Check covariance matrix is correct
     assert np.allclose(
         updated_state.covar,
         CovarianceMatrix(
-            [[0.669, 0.174, 0.012, 0.003, 0.],
-             [0.174, 0.467, 0.003, -0.008, -0.009],
-             [0.012, 0.003, 1.615,  0.420, 0.],
-             [0.003, -0.008, 0.420, 0.531, 0.009],
-             [0., -0.009, 0., 0.009, 0.044]]),
+            [[0.669, 0.175, 0.011, 0.002, -0.001],
+             [0.175, 0.466, 0., -0.007, -0.008],
+             [0.011, 0., 1.616, 0.424, 0.003],
+             [0.002, -0.007, 0.424, 0.531, 0.008],
+             [-0.001, -0.008, 0.003, 0.008, 0.044]]),
         atol=1.e-3)
 
     prediction = sub_predictor.predict(updated_state, time3)
@@ -102,14 +103,14 @@ def test_diekf():
 
     assert np.allclose(
         updated_state.state_vector,
-        StateVector([[2.550], [0.999], [1.215], [0.811], [0.005]]),
+        StateVector([[2.552], [1.002], [1.212], [0.806], [0.003]]),
         atol=1e-3)
     assert np.allclose(
         updated_state.covar,
         CovarianceMatrix(
-            [[0.603, 0.275, 0.027, -0.003, -0.010],
-             [0.275, 0.370, -0.013, -0.043, -0.037],
-             [0.027, -0.013, 2.182, 0.730, 0.022],
-             [-0.003, -0.043, 0.730, 0.548, 0.049],
-             [-0.010, -0.037, 0.022, 0.049, 0.078]]),
+            [[0.603, 0.275, 0.026, -0.004, -0.010],
+             [0.275, 0.367, -0.013, -0.040, -0.036],
+             [0.026, -0.013, 2.188, 0.734, 0.024],
+             [-0.004, -0.040, 0.734, 0.546, 0.049],
+             [-0.010, -0.036, 0.024, 0.049, 0.078]]),
         atol=1e-3)
