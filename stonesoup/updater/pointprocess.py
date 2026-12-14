@@ -178,10 +178,12 @@ class LCCUpdater(PointProcessUpdater):
         """
         Calculate the higher order terms used in the LCC Filter
         """
-        # Get the predicted weight sum
-        predicted_weight_sum =\
-            Probability.sum(hypothesis.prediction.weight for hypothesis in
-                            hypotheses[-1]) * self.prob_survival
+        # Get the predicted weight sum c(1), applying survival probability
+        # only to existing (not birth) components, as in the weight update
+        predicted_weight_sum = Probability.sum(
+            hypothesis.prediction.weight
+            * (1 if hypothesis.prediction.tag == 'birth' else self.prob_survival)
+            for hypothesis in hypotheses[-1])
         # Second order predicted cumulant c(2)
         predicted_c2 = self.second_order_cumulant * self.prob_survival**2
         # Detected predicted weight mu_d
@@ -199,11 +201,11 @@ class LCCUpdater(PointProcessUpdater):
         numerator = alpha_pred + number_of_measurements
         l1 = numerator/denominator
         l2 = numerator/(denominator**2)
-        # Calculate updated c(2)
+        # Calculate updated c(2) (Clark & De Melo, Eq. 34)
         detected_c2 = \
-            Probability.sum([weight_sum/((weight_sum +
-                             self.clutter_spatial_density)
-                             ** 2)
+            Probability.sum([(weight_sum/(weight_sum +
+                              self.clutter_spatial_density))
+                             ** 2
                             for weight_sum in updated_sum_list])
         misdetected_c2 = (misdetected_weight_sum**2)*l2
         self.second_order_cumulant = misdetected_c2 - detected_c2
