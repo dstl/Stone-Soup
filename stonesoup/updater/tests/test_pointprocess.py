@@ -4,9 +4,12 @@ import numpy as np
 from scipy.stats import multivariate_normal
 
 
+from stonesoup.models.measurement.linear import LinearGaussian
+from stonesoup.types.detection import Detection
 from stonesoup.types.hypothesis import SingleHypothesis
 from stonesoup.types.multihypothesis import MultipleHypothesis
-from stonesoup.types.prediction import GaussianMeasurementPrediction
+from stonesoup.types.prediction import (
+    GaussianMeasurementPrediction, TaggedWeightedGaussianStatePrediction)
 from stonesoup.types.state import GaussianState
 from stonesoup.updater.kalman import (
     KalmanUpdater, ExtendedKalmanUpdater, UnscentedKalmanUpdater)
@@ -164,3 +167,65 @@ def test_lcc_single_component_update(UpdaterClass, measurement_model,
     assert miss_detected_component.timestamp == prediction.timestamp
     l1 = 1
     assert miss_detected_component.weight == prediction.weight*(1-prob_detection)*l1
+
+
+@pytest.mark.parametrize("scale", [1, 10])
+def test_lcc_second_order_cumulant(scale, timestamp):
+    """Test LCC second-order cumulant matches paper and is invariant to measurement units"""
+    prob_survival = 0.95
+    measurement_model = LinearGaussian(
+        ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]]) * scale**2)
+    predictions = [
+        TaggedWeightedGaussianStatePrediction(
+            np.array([[mean], [0.7]]) * scale,
+            np.array([[4.1123, 0.0013], [0.0013, 0.0365]]) * scale**2,
+            weight=weight, tag=tag, timestamp=timestamp)
+        for tag, (mean, weight) in [(1, (-6.45, 0.8)), (2, (-5.9, 0.6)), ('birth', (-6, 0.2))]]
+    measurements = [
+        Detection(np.array([[value]]) * scale, timestamp=timestamp,
+                  measurement_model=measurement_model)
+        for value in (-6.23, -5.5)]
+    hypotheses = [
+        MultipleHypothesis([SingleHypothesis(prediction, measurement)
+                            for prediction in predictions])
+        for measurement in measurements]
+    hypotheses.append(MultipleHypothesis([SingleHypothesis(prediction, None)
+                                          for prediction in predictions]))
+
+    prob_detection = 0.9
+    clutter_spatial_density = 0.05 / scale
+    mean_false_alarms = 1.5
+    var_false_alarms = 3
+    lcc_updater = LCCUpdater(
+        updater=KalmanUpdater(measurement_model), prob_detection=prob_detection,
+        clutter_spatial_density=clutter_spatial_density,
+        mean_number_of_false_alarms=mean_false_alarms,
+        variance_of_false_alarms=var_false_alarms, prob_survival=prob_survival)
+    lcc_updater.update(hypotheses)
+
+    # Survival probability only applies to existing (not birth) components
+    weights = [prediction.weight * (1 if prediction.tag == 'birth' else prob_survival)
+               for prediction in predictions]
+
+    # Expected value from Clark & De Melo (2018), Eqs. (33)-(36)
+    c1 = sum(weights)
+    alpha = (c1 + mean_false_alarms)**2 / (var_false_alarms - mean_false_alarms)
+    l2 = (alpha + len(measurements)) \
+        / (alpha + prob_detection*c1 + mean_false_alarms)**2
+    mu_zs = [
+        sum(prob_detection * weight * multivariate_normal.pdf(
+                measurement.state_vector.ravel(),
+                mean=(measurement_model.matrix() @ prediction.state_vector).ravel(),
+                cov=measurement_model.matrix() @ prediction.covar
+                @ measurement_model.matrix().T + measurement_model.covar())
+            for prediction, weight in zip(predictions, weights))
+        for measurement in measurements]
+    expected_c2 = ((1 - prob_detection)*c1)**2 * l2 \
+        - sum((mu_z / (mu_z + clutter_spatial_density))**2 for mu_z in mu_zs)
+
+    assert float(lcc_updater.second_order_cumulant) == pytest.approx(expected_c2)
+    # Updated cardinality variance (c2 + c1) must be non-negative
+    c1_updated = (1 - prob_detection)*c1*(alpha + len(measurements)) \
+        / (alpha + prob_detection*c1 + mean_false_alarms) \
+        + sum(mu_z / (mu_z + clutter_spatial_density) for mu_z in mu_zs)
+    assert float(lcc_updater.second_order_cumulant) + c1_updated >= 0
