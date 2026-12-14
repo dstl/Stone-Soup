@@ -54,5 +54,5 @@ class MultipleImageFileReader(FileReader, FrameReader):
             img = mpimg.imread(file_path)
             if np.issubdtype(img.dtype, np.floating):
                 img = img * 255  # PNGs load as floats in [0, 1]
-            frame = ImageFrame(img, timestamp, file_path.name)
+            frame = ImageFrame(img, timestamp, file_path)
             yield timestamp, frame

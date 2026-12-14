@@ -17,7 +17,7 @@ class ImageFrame(SensorData):
         doc="An array of shape (w,h,x) containing the individual pixel  values, where w:width, "
             "h:height and x may vary depending on the color format")
     timestamp: datetime = Property(doc="An optional timestamp", default=None)
-    file_name: str | Path = Property(
+    filepath: str | Path = Property(
         doc="An optional path to a file containing the image data", default=None)
 
     def __bool__(self):
