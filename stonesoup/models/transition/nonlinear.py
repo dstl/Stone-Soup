@@ -116,6 +116,63 @@ class ConstantTurn(GaussianTransitionModel, TimeVariantModel):
                 noise = 0
         return sv2 + noise
 
+    @staticmethod
+    def _ct_jacobian(vx, vy, turn_rate, dt):
+        """Analytic Jacobian of the constant turn function, for the state
+        :math:`[x, \\dot{x}, y, \\dot{y}, \\omega]`."""
+        a = turn_rate * dt
+        sin_a, cos_a = np.sin(a), np.cos(a)
+        if abs(a) < 1e-2:
+            # Taylor series, avoiding cancellation (and division by zero) for small angles
+            a2 = a * a
+            sinc = 1 - a2/6 + a2*a2/120  # sin(a)/a
+            cosc = a/2 * (1 - a2/12 + a2*a2/360)  # (1 - cos(a))/a
+            d_sinc = -a/3 * (1 - a2/10 + a2*a2/280)  # d/da sin(a)/a
+            d_cosc = 0.5 - a2/8 + a2*a2/144  # d/da (1 - cos(a))/a
+        else:
+            sinc = sin_a / a
+            cosc = (1 - cos_a) / a
+            d_sinc = (cos_a - sinc) / a
+            d_cosc = (sin_a - cosc) / a
+
+        # Coefficients sin(w*dt)/w and (1 - cos(w*dt))/w, and their derivatives w.r.t. w
+        g1, g2 = dt*sinc, dt*cosc
+        dg1, dg2 = dt*dt*d_sinc, dt*dt*d_cosc
+
+        return np.array([
+            [1., g1, 0., -g2, vx*dg1 - vy*dg2],
+            [0., cos_a, 0., -sin_a, -dt*(vx*sin_a + vy*cos_a)],
+            [0., g2, 1., g1, vx*dg2 + vy*dg1],
+            [0., sin_a, 0., cos_a, dt*(vx*cos_a - vy*sin_a)],
+            [0., 0., 0., 0., 1.]])
+
+    def jacobian(self, state, **kwargs):
+        """Model jacobian matrix :math:`F_{jac}`
+
+        This is calculated analytically.
+
+        Parameters
+        ----------
+        state : :class:`~.State`
+            An input state
+        time_interval : :class:`datetime.timedelta`
+            A time interval :math:`dt`
+
+        Returns
+        -------
+        :class:`numpy.ndarray` of shape (:py:attr:`~ndim_state`, \
+        :py:attr:`~ndim_state`)
+            The model jacobian matrix evaluated around the given state vector.
+
+        Note
+        ----
+        Subclasses which change the model function (i.e. overriding :meth:`function`) should
+        also override this method, e.g. using :func:`~.functions.jacobian` for a finite
+        difference approximation.
+        """
+        _, vx, _, vy, turn_rate = np.asarray(state.state_vector[:, 0], dtype=np.float64).tolist()
+        return self._ct_jacobian(vx, vy, turn_rate, kwargs['time_interval'].total_seconds())
+
     def covar(self, time_interval, **kwargs):
         """Returns the transition model noise covariance matrix.
 
@@ -187,6 +244,44 @@ class ConstantTurnSandwich(ConstantTurn):
             else:
                 noise = 0
         return sv_out + noise
+
+    def jacobian(self, state, **kwargs):
+        """Model jacobian matrix :math:`F_{jac}`
+
+        This is calculated analytically for the constant turn part of the state, with the
+        Jacobians of the models in :attr:`model_list` for the state in between.
+
+        Parameters
+        ----------
+        state : :class:`~.State`
+            An input state
+        time_interval : :class:`datetime.timedelta`
+            A time interval :math:`dt`
+
+        Returns
+        -------
+        :class:`numpy.ndarray` of shape (:py:attr:`~ndim_state`, \
+        :py:attr:`~ndim_state`)
+            The model jacobian matrix evaluated around the given state vector.
+        """
+        sv = state.state_vector
+        ndim = self.ndim_state
+        jac = np.zeros((ndim, ndim))
+
+        _, vx, _, vy, turn_rate = np.asarray(
+            np.concatenate((sv[0:2, 0], sv[-3:, 0])), dtype=np.float64).tolist()
+        ct_idx = [0, 1, ndim - 3, ndim - 2, ndim - 1]
+        jac[np.ix_(ct_idx, ct_idx)] = self._ct_jacobian(
+            vx, vy, turn_rate, kwargs['time_interval'].total_seconds())
+
+        state_tmp = copy.copy(state)
+        idx1 = 2
+        for model in self.model_list:
+            idx2 = idx1 + model.ndim
+            state_tmp.state_vector = sv[idx1:idx2, :]
+            jac[idx1:idx2, idx1:idx2] = model.jacobian(state_tmp, **kwargs)
+            idx1 = idx2
+        return jac
 
     def covar(self, time_interval, **kwargs):
         """Returns the transition model noise covariance matrix.

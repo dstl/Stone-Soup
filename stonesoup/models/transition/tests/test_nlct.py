@@ -4,6 +4,7 @@ import pytest
 import numpy as np
 
 from ..nonlinear import ConstantTurn
+from ....functions import jacobian as compute_jac
 from ....types.state import State
 
 
@@ -60,3 +61,41 @@ def test_nlct(CT_model, sign):
         time_interval=time_interval,
         noise=noise)
     assert np.array_equal(new_state_vec_w_enoise, F + noise)
+
+
+@pytest.mark.parametrize('turn_rate', [-0.05, 0.3, 2.])
+@pytest.mark.parametrize('dt', [1, -1, 5.5])
+def test_nlct_jacobian(turn_rate, dt):
+    """Test analytic Jacobian matches finite difference"""
+    model = ConstantTurn(linear_noise_coeffs=np.array([0.1, 0.1]), turn_noise_coeff=0.01)
+    state = State(np.array([[3.0], [-1.5], [2.0], [4.0], [turn_rate]]))
+    time_interval = datetime.timedelta(seconds=dt)
+
+    expected = compute_jac(model.function, state, time_interval=time_interval)
+    assert np.allclose(model.jacobian(state, time_interval=time_interval), expected,
+                       rtol=5e-5, atol=5e-8)
+
+
+@pytest.mark.parametrize('dt', [1, -1, 5.5])
+def test_nlct_jacobian_zero_turn_rate(dt):
+    """Test analytic Jacobian is exact at, and continuous near, zero turn rate"""
+    model = ConstantTurn(linear_noise_coeffs=np.array([0.1, 0.1]), turn_noise_coeff=0.01)
+    vx, vy = -1.5, 4.0
+    state = State(np.array([[3.0], [vx], [2.0], [vy], [0.]]))
+    time_interval = datetime.timedelta(seconds=dt)
+
+    # Limit as turn rate tends to zero. (Finite difference is inaccurate here, as 1 - cos(w*dt)
+    # rounds to zero for small steps in w).
+    expected = np.array([[1, dt, 0, 0, -vy*dt**2/2],
+                         [0, 1, 0, 0, -vy*dt],
+                         [0, 0, 1, dt, vx*dt**2/2],
+                         [0, 0, 0, 1, vx*dt],
+                         [0, 0, 0, 0, 1]])
+    assert np.allclose(model.jacobian(state, time_interval=time_interval), expected,
+                       rtol=1e-15, atol=0)
+
+    # Continuous for small turn rates, including either side of the series expansion threshold
+    for turn_rate in [1e-12, 1e-6, 1e-2/dt*(1 - 1e-9), 1e-2/dt*(1 + 1e-9)]:
+        state.state_vector[4] = turn_rate
+        assert np.allclose(model.jacobian(state, time_interval=time_interval), expected,
+                           rtol=0, atol=2*abs(turn_rate*dt)*max(abs(vx), abs(vy))*max(1, dt**2))

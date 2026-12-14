@@ -4,7 +4,8 @@ import copy
 import numpy as np
 import pytest
 
-from stonesoup.models.transition.nonlinear import ConstantTurnSandwich
+from stonesoup.functions import jacobian as compute_jac
+from stonesoup.models.transition.nonlinear import ConstantTurn, ConstantTurnSandwich
 from stonesoup.models.transition.base import CombinedGaussianTransitionModel
 from stonesoup.models.transition.linear import ConstantVelocity, ConstantAcceleration
 from stonesoup.types.state import State
@@ -81,3 +82,28 @@ def test_nlcts(CT_model, sign):
         time_interval=time_interval,
         noise=noise)
     assert np.array_equal(new_state_vec_w_enoise, model_out + noise)
+
+
+def test_nlcts_jacobian():
+    """Test Jacobian combines constant turn and sandwiched models' Jacobians"""
+    cv_model = ConstantVelocity(1.1)
+    ca_model = ConstantAcceleration(0.4)
+    model = ConstantTurnSandwich(linear_noise_coeffs=np.array([0.1, 0.1]),
+                                 turn_noise_coeff=0.01, model_list=[cv_model, ca_model])
+    ct_model = ConstantTurn(linear_noise_coeffs=np.array([0.1, 0.1]), turn_noise_coeff=0.01)
+    state = State(np.array([[3.0], [1.0], [10.], [-1.], [-8.], [-1.], [0.5], [2.0], [1.0],
+                            [-0.05]]))
+    time_interval = datetime.timedelta(seconds=2)
+
+    jac = model.jacobian(state, time_interval=time_interval)
+
+    ct_idx = [0, 1, 7, 8, 9]
+    expected = np.zeros((10, 10))
+    expected[np.ix_(ct_idx, ct_idx)] = ct_model.jacobian(
+        State(state.state_vector[ct_idx, :]), time_interval=time_interval)
+    expected[2:4, 2:4] = cv_model.matrix(time_interval=time_interval)
+    expected[4:7, 4:7] = ca_model.matrix(time_interval=time_interval)
+    assert np.array_equal(jac, expected)
+
+    assert np.allclose(jac, compute_jac(model.function, state, time_interval=time_interval),
+                       rtol=1e-5, atol=1e-5)

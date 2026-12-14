@@ -335,7 +335,7 @@ def test_models(h, ModelClass, state_vec, R,
     def fun(x):
         return model.function(x)
     H = compute_jac(fun, state)
-    assert np.array_equal(H, model.jacobian(state))
+    assert np.allclose(H, model.jacobian(state), atol=5e-4, rtol=1e-5)
 
     # Check Jacobian has proper dimensions
     assert H.shape == (model.ndim_meas, ndim_state)
@@ -1737,3 +1737,102 @@ def test_elevation_logpdf_large_difference():
     expected = multivariate_normal.logpdf(
         [np.radians(160), 0.], cov=model.covar())
     assert model.logpdf(measurement, state) == approx(expected)
+
+
+@pytest.mark.parametrize('model_class, ndim_meas, ndim, velocity', [
+    (CartesianToElevationBearingRange, 3, 3, False),
+    (CartesianToBearingRange, 2, 2, False),
+    (Cartesian3DToBearingRange, 2, 3, False),
+    (CartesianToElevationBearing, 2, 3, False),
+    (Cartesian2DToBearing, 1, 2, False),
+    (CartesianToBearingRangeRate, 3, 3, True),
+    (CartesianToBearingRangeRate2D, 3, 2, True),
+    (CartesianToElevationBearingRangeRate, 4, 3, True),
+    (CartesianToElevationRateBearingRateRangeRate, 6, 3, True),
+    (CartesianToAzimuthElevationRange, 3, 3, False),
+])
+def test_analytic_jacobian(model_class, ndim_meas, ndim, velocity):
+    """Test analytic Jacobian matches finite difference, with offsets and rotations"""
+    rng = np.random.default_rng(1990)
+    # Non-contiguous and out of order mapping, and extra state dimension
+    mapping, velocity_mapping = [4, 0, 2][:ndim], [5, 1, 3][:ndim]
+    for _ in range(20):
+        if ndim == 2:
+            # 2D models only support rotation about z
+            rotation_offset = StateVector([0., 0., rng.uniform(-np.pi, np.pi)])
+        else:
+            rotation_offset = StateVector(rng.uniform(-np.pi, np.pi, 3))
+        kwargs = dict(
+            ndim_state=7, mapping=mapping, noise_covar=np.eye(ndim_meas),
+            translation_offset=StateVector(rng.normal(0, 50, ndim)),
+            rotation_offset=rotation_offset)
+        if velocity:
+            kwargs.update(velocity_mapping=velocity_mapping,
+                          velocity=StateVector(rng.normal(0, 10, ndim)))
+        model = model_class(**kwargs)
+        state = State(StateVector(rng.normal(0, 100, 7)))
+        if model_class is CartesianToAzimuthElevationRange:
+            # Only defined in front of the sensor (positive z in sensor frame)
+            xyz = model.rotation_matrix @ (state.state_vector[mapping, :]
+                                           - model.translation_offset)
+            xyz[2] = abs(xyz[2]) + 10
+            state.state_vector[mapping, :] = (np.linalg.inv(model.rotation_matrix) @ xyz
+                                              + model.translation_offset)
+
+        jac = model.jacobian(state)
+        assert jac.shape == (ndim_meas, 7)
+        assert np.allclose(jac, compute_jac(model.function, state), rtol=5e-5, atol=5e-8)
+        # Unmapped state dimension unaffected
+        assert np.all(jac[:, 6] == 0)
+
+
+@pytest.mark.parametrize('model_class, ndim_meas, ndim, velocity, singular_state', [
+    # Target at sensor position
+    (CartesianToElevationBearingRange, 3, 3, False, [0., 0., 0., 0., 0., 0.]),
+    (CartesianToBearingRange, 2, 2, False, [0., 0., 0., 0., 0., 0.]),
+    (Cartesian2DToBearing, 1, 2, False, [0., 0., 0., 0., 0., 0.]),
+    (CartesianToBearingRangeRate2D, 3, 2, True, [0., 1., 0., 1., 0., 1.]),
+    # Target directly above sensor
+    (CartesianToElevationBearing, 2, 3, False, [0., 0., 0., 0., 10., 0.]),
+    (Cartesian3DToBearingRange, 2, 3, False, [0., 0., 0., 0., 10., 0.]),
+    (CartesianToBearingRangeRate, 3, 3, True, [0., 1., 0., 1., 10., 1.]),
+    (CartesianToElevationBearingRangeRate, 4, 3, True, [0., 1., 0., 1., 10., 1.]),
+    (CartesianToElevationRateBearingRateRangeRate, 6, 3, True, [0., 1., 0., 1., 10., 1.]),
+    # Target along sensor x-axis
+    (CartesianToAzimuthElevationRange, 3, 3, False, [10., 0., 0., 0., 0., 0.]),
+])
+def test_analytic_jacobian_singular(model_class, ndim_meas, ndim, velocity, singular_state):
+    """Test finite difference fallback where analytic Jacobian is undefined"""
+    kwargs = dict(ndim_state=6, mapping=[0, 2, 4][:ndim], noise_covar=np.eye(ndim_meas))
+    if velocity:
+        kwargs['velocity_mapping'] = [1, 3, 5][:ndim]
+    model = model_class(**kwargs)
+    state = State(StateVector(singular_state))
+
+    # Falls back to finite difference where analytic Jacobian is undefined (the model function
+    # itself may not be defined either, so this can include NaN)
+    with np.errstate(divide='ignore', invalid='ignore'):
+        assert np.array_equal(model.jacobian(state), compute_jac(model.function, state),
+                              equal_nan=True)
+
+
+def test_analytic_jacobian_not_implemented():
+    """Test finite difference fallback when subclass raises NotImplementedError"""
+    class ScaledRange(CartesianToBearingRange):
+        """Subclass changing model function, without its own analytic Jacobian"""
+        def _function(self, state, noise=False, **kwargs):
+            out = super()._function(state, noise, **kwargs)
+            out[1, :] *= 2
+            return out
+
+        def _jacobian(self, state, **kwargs):
+            raise NotImplementedError
+
+    model = ScaledRange(ndim_state=4, mapping=(0, 2), noise_covar=np.eye(2))
+    state = State(StateVector([10., 1., 20., 2.]))
+
+    jac = model.jacobian(state)
+    assert np.array_equal(jac, compute_jac(model.function, state))
+    # Range row reflects subclass' function, unlike parent's analytic Jacobian
+    parent_jac = CartesianToBearingRange._jacobian(model, state)
+    assert np.allclose(jac[1, :], 2*parent_jac[1, :])
