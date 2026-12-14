@@ -55,10 +55,10 @@ def test_multiple_image_file_reader(multiple_img_gt_directory):
     expected_filenames = sorted(images.keys())
     assert len(frames) == len(expected_filenames)
 
-    for (timestamp, frame, filepath), filename in zip(
+    for (timestamp, frame), filename in zip(
         frames, expected_filenames
     ):
-        assert filepath.name == filename
+        assert frame.file_name == filename
         assert timestamp is not None
         assert np.array_equal(frame.pixels, images[filename])
 
@@ -93,8 +93,8 @@ def test_multiple_image_file_reader_modification_times(
 
     frames = list(reader)
 
-    for timestamp, _, filepath in frames:
+    for timestamp, frame, in frames:
         expected_timestamp = datetime.datetime.fromtimestamp(
-            filepath.stat().st_mtime
+            frame.file_name.stat().st_mtime
         )
         assert timestamp == expected_timestamp
