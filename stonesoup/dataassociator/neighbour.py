@@ -1,6 +1,4 @@
 import itertools
-from math import isfinite
-
 import numpy as np
 from scipy.optimize import linear_sum_assignment
 
@@ -8,52 +6,68 @@ from .base import DataAssociator
 from ..base import Property
 from ..hypothesiser import Hypothesiser
 from ..types.orderedset import OrderedSet
-from ..types.hypothesis import SingleDistanceHypothesis, JointHypothesis, \
-    ProbabilityHypothesis
+from ..types.hypothesis import JointHypothesis, ProbabilityHypothesis
 
 
-def _finite_missed_distances(hypotheses):
-    """Replace infinite missed detection distances with a finite distance.
+def _replace_infinite_missed_costs(costs, rows, missed, n_rows):
+    """Replace infinite missed detection costs with a finite cost.
 
-    The default missed distance of :class:`~.DistanceHypothesiser` is infinite. As a
-    result, the total distance of every joint hypothesis containing a missed detection
-    is also infinite, such that these joint hypotheses cannot be distinguished from one
-    another. This affects any association where a missed detection is unavoidable, such
+    Costs are distances, or negative log probabilities. The default missed distance of
+    :class:`~.DistanceHypothesiser` is infinite, as is the negative log of a zero missed
+    detection probability (e.g. :class:`~.PDAHypothesiser` with probabilities of
+    detection and gating of one). As a result, the total cost of every joint hypothesis
+    containing a missed detection is also infinite, such that these joint hypotheses
+    cannot be distinguished from one another, or are infeasible for an assignment
+    algorithm. This affects any association where a missed detection is unavoidable, such
     as when there are more tracks than (gated) detections.
 
-    Infinite missed detection distances are therefore replaced with a distance
-    marginally greater than the greatest finite distance, keeping a missed detection
-    less favourable than any detection, whilst allowing joint hypotheses to be compared.
+    Infinite missed detection costs are therefore replaced with a cost greater than the
+    total finite cost of any joint hypothesis, such that a joint hypothesis with fewer
+    missed detections is always preferred, whilst allowing joint hypotheses with equal
+    numbers of missed detections to be compared. Every joint hypothesis has exactly one
+    hypothesis per track, so shifting all costs by the least finite cost, making them
+    non-negative, changes the total cost of every joint hypothesis equally. The total
+    (shifted) finite cost of any joint hypothesis is then at most the sum over tracks of
+    each track's greatest (shifted) finite cost. The replacement is double this, as a
+    margin for rounding, or one where it is zero (all finite costs being equal). Costs are
+    shifted, rather than the replacement offset by the least finite cost, as the margin
+    could otherwise be lost to rounding where the least finite cost is large. Infinite
+    costs of detections are unchanged.
 
-    Note this modifies the hypotheses in place.
+    Note this modifies `costs` in place (shifting them, if any are replaced), rather than
+    the hypotheses.
 
     Parameters
     ----------
-    hypotheses : dict of :class:`~.Track`: :class:`~.MultipleHypothesis`
-        Hypotheses, including missed detections, for each track
-    """
-    # Single pass: gather the infinite missed detection hypotheses, whilst tracking the
-    # greatest finite detection distance. There is typically only one missed detection
-    # hypothesis per track, so only these need be held on to.
-    missed_hypotheses = []
-    max_distance = -np.inf
-    for track_hypotheses in hypotheses.values():
-        for hypothesis in track_hypotheses:
-            if not isinstance(hypothesis, SingleDistanceHypothesis):
-                continue
-            distance = hypothesis.distance
-            if not hypothesis:
-                if not isfinite(distance):
-                    missed_hypotheses.append(hypothesis)
-            elif distance > max_distance and isfinite(distance):
-                max_distance = distance
+    costs : :class:`numpy.ndarray` of float
+        Cost of each hypothesis
+    rows : :class:`numpy.ndarray` of int
+        Index of the track of each hypothesis
+    missed : :class:`numpy.ndarray` of bool
+        Whether each hypothesis is a missed detection
+    n_rows : int
+        Number of tracks
 
-    # Nothing to do without both a missed detection hypothesis to replace, and a
-    # detection hypothesis for it to be less favourable than
-    if missed_hypotheses and isfinite(max_distance):
-        missed_distance = np.nextafter(max_distance, np.inf)
-        for hypothesis in missed_hypotheses:
-            hypothesis.distance = missed_distance
+    Returns
+    -------
+    bool
+        Whether any costs were replaced
+    """
+    infinite_missed = missed & np.isposinf(costs)
+    if not np.any(infinite_missed):
+        return False
+
+    finite = np.isfinite(costs)
+    if np.any(finite):
+        costs -= costs[finite].min()
+        track_max_costs = np.full(n_rows, -np.inf)
+        np.maximum.at(track_max_costs, rows[finite], costs[finite])
+        max_total_cost = np.sum(track_max_costs[np.isfinite(track_max_costs)])
+        costs[infinite_missed] = 2*max_total_cost if max_total_cost > 0 else 1
+    else:
+        # Any finite cost will do
+        costs[infinite_missed] = 0
+    return True
 
 
 class NearestNeighbour(DataAssociator):
@@ -108,8 +122,12 @@ class GlobalNearestNeighbour(DataAssociator):
     Note
     ----
     Infinite missed detection distances (the default of :class:`~.DistanceHypothesiser`)
-    are replaced with a distance marginally greater than the greatest finite distance,
-    so that joint hypotheses including a missed detection remain comparable.
+    are treated as a distance greater than the total finite distance of any joint
+    hypothesis, so that joint hypotheses including a missed detection remain comparable,
+    whilst those with fewer missed detections are preferred. Similarly, zero missed
+    detection probabilities (e.g. :class:`~.PDAHypothesiser` with probabilities of
+    detection and gating of one) are treated as a probability less than the (non-zero)
+    probability of any joint hypothesis. The hypotheses themselves are not modified.
     """
 
     hypothesiser: Hypothesiser = Property(
@@ -119,11 +137,35 @@ class GlobalNearestNeighbour(DataAssociator):
 
         # Generate a set of hypotheses for each track on each detection
         hypotheses = self.generate_hypotheses(tracks, detections, timestamp, **kwargs)
-        _finite_missed_distances(hypotheses)
 
         # Link hypotheses into a set of joint_hypotheses and evaluate
         joint_hypotheses = self.enumerate_joint_hypotheses(hypotheses)
-        associations = max(joint_hypotheses)
+
+        # Cost (distance, or negative log probability) of each hypothesis, keyed by
+        # identity, so that infinite missed detection costs can be replaced without
+        # modifying the hypotheses
+        hypothesis_ids, costs, rows, missed = [], [], [], []
+        for i, track_hypotheses in enumerate(hypotheses.values()):
+            for hypothesis in track_hypotheses:
+                hypothesis_ids.append(id(hypothesis))
+                costs.append(-np.log(hypothesis.probability)
+                             if isinstance(hypothesis, ProbabilityHypothesis)
+                             else hypothesis.distance)
+                rows.append(i)
+                missed.append(not hypothesis)
+        costs = np.asarray(costs, dtype=float)
+
+        if _replace_infinite_missed_costs(
+                costs, np.asarray(rows, dtype=int), np.asarray(missed, dtype=bool),
+                len(hypotheses)):
+            hypothesis_costs = dict(zip(hypothesis_ids, costs.tolist()))
+            associations = min(
+                joint_hypotheses,
+                key=lambda joint_hypothesis: sum(
+                    hypothesis_costs[id(hypothesis)]
+                    for hypothesis in joint_hypothesis.values()))
+        else:
+            associations = max(joint_hypotheses)
 
         return associations
 
@@ -202,8 +244,12 @@ class GNNWith2DAssignment(DataAssociator):
     Note
     ----
     Infinite missed detection distances (the default of :class:`~.DistanceHypothesiser`)
-    are replaced with a distance marginally greater than the greatest finite distance,
-    so that an assignment including a missed detection remains feasible.
+    are treated as a distance greater than the total finite distance of any assignment,
+    so that an assignment including a missed detection remains feasible, whilst those
+    with fewer missed detections are preferred. Similarly, zero missed detection
+    probabilities (e.g. :class:`~.PDAHypothesiser` with probabilities of detection and
+    gating of one) are treated as a probability less than the (non-zero) probability of
+    any assignment. The hypotheses themselves are not modified.
     """
 
     hypothesiser: Hypothesiser = Property(
@@ -229,7 +275,6 @@ class GNNWith2DAssignment(DataAssociator):
 
         # Generate a set of hypotheses for each track on each detection
         hypotheses = self.generate_hypotheses(tracks, detections, timestamp, **kwargs)
-        _finite_missed_distances(hypotheses)
 
         # Create dictionary for associations
         associations = {}
@@ -255,9 +300,11 @@ class GNNWith2DAssignment(DataAssociator):
         n_detections = len(detections)
         detection_index = {detection: k for k, detection in enumerate(detections)}
 
-        # Single pass over the hypotheses, collecting the (row, column, score) of each.
+        # Single pass over the hypotheses, collecting the (row, column, cost) of each.
         # Columns are the detections, followed by one missed detection column per track.
-        rows, columns, scores, row_hypotheses = [], [], [], []
+        # Costs to minimise are distances, or negative log probabilities (maximising the
+        # product of probabilities, i.e. the joint probability of the assignment).
+        rows, columns, costs, row_hypotheses = [], [], [], []
         hypothesis_types = set()
         for i, track in enumerate(detected_tracks):
             column_hypotheses = {}
@@ -268,33 +315,33 @@ class GNNWith2DAssignment(DataAssociator):
                     else n_detections + i
                 rows.append(i)
                 columns.append(column)
-                scores.append(
-                    np.log(hypothesis.probability) if is_probability else hypothesis.distance)
+                costs.append(
+                    -np.log(hypothesis.probability) if is_probability else hypothesis.distance)
                 # Later hypotheses for the same column replace earlier ones
                 column_hypotheses[column] = hypothesis
             row_hypotheses.append(column_hypotheses)
 
         # Determine type of hypothesis used, probability or distance
-        # Probability is a maximise problem, distance is a minimise problem
         # Mixed hypotheses cannot be computed at this time
         if len(hypothesis_types) > 1:
             raise RuntimeError(
                 "2d assignment does not support mixed hypothesis types")
-        probability_flag = hypothesis_types.pop()
 
-        # Generate 2d array "matrix" of distances (log probabilities for probability based
-        # hypotheses), with absent track-detection pairs scored as least favourable
-        distance_matrix = np.full(
-            (len(detected_tracks), n_detections + len(detected_tracks)),
-            -np.inf if probability_flag else np.inf)
-        distance_matrix[rows, columns] = np.asarray(scores, dtype=float)
+        costs = np.asarray(costs, dtype=float)
+        rows = np.asarray(rows, dtype=int)
+        columns = np.asarray(columns, dtype=int)
+        _replace_infinite_missed_costs(
+            costs, rows, columns >= n_detections, len(detected_tracks))
 
-        # Use "shortest path" assignment algorithm on distance matrix
+        # Generate 2d array "matrix" of costs, with absent track-detection pairs infeasible
+        cost_matrix = np.full(
+            (len(detected_tracks), n_detections + len(detected_tracks)), np.inf)
+        cost_matrix[rows, columns] = costs
+
+        # Use "shortest path" assignment algorithm on cost matrix
         # to assign tracks to nearest detection
-        # Maximise flag = true for probability instance
-        # (converts minimisation problem to maximisation problem)
         try:
-            row4col, col4row = linear_sum_assignment(distance_matrix, probability_flag)
+            row4col, col4row = linear_sum_assignment(cost_matrix)
         except ValueError:
             raise RuntimeError("Assignment was not feasible")
 
