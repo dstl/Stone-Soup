@@ -39,6 +39,35 @@ def test_statevectors():
         assert isinstance(sv, StateVector)
 
 
+@pytest.mark.parametrize("num_components", [0, 2, 10])
+def test_statevectors_num_components(num_components):
+    vectors = StateVectors(np.zeros((4, num_components)))
+
+    assert vectors.num_components == num_components
+    assert vectors.num_components == len(list(vectors))
+    assert len(vectors) == 4
+
+
+def test_statevectors_num_components_after_slicing():
+    vectors = StateVectors(np.zeros((4, 10)))
+
+    assert vectors[:, :2].num_components == 2
+    assert vectors[:, :0].num_components == 0
+
+    # Single-column slices use StateVector, which iterates over coordinates.
+    single_vector = vectors[:, :1]
+    assert isinstance(single_vector, StateVector)
+    assert len(single_vector) == 4
+
+
+def test_statevectors_num_components_requires_two_dimensions():
+    vectors = StateVectors(np.zeros((4, 10)))
+
+    for view in (vectors.ravel(), vectors.reshape((4, 5, 2))):
+        with pytest.raises(ValueError, match="two-dimensional"):
+            _ = view.num_components
+
+
 def test_statevectors_mean():
     svs = StateVectors([[1., 2., 3.], [4., 5., 6.]])
     mean = StateVector([[2., 5.]])
