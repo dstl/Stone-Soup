@@ -129,6 +129,7 @@ Contents
     auto_examples/index
     auto_demos/index
     contributing
+    citing
     copyright
 
 Indices and tables
