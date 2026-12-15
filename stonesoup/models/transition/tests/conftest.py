@@ -33,11 +33,11 @@ class CT_helper:
         """
         q_x, q_y = linear_noise_coeffs
         q = turn_noise_coeff
-        dt = abs(time_interval.total_seconds())
+        dt = time_interval.total_seconds()
 
         Q = np.array([[dt**3 / 3., dt**2 / 2.],
-                      [dt**2 / 2., dt]])
-        C = block_diag(Q*q_x, Q*q_y, q*dt)
+                      [dt**2 / 2., dt]]) * np.sign(dt)
+        C = block_diag(Q*q_x, Q*q_y, q*abs(dt))
 
         return C
 

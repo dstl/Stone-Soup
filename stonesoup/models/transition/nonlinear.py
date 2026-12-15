@@ -127,11 +127,11 @@ class ConstantTurn(GaussianTransitionModel, TimeVariantModel):
         """
         q_x, q_y = self.linear_noise_coeffs
         q = self.turn_noise_coeff
-        dt = abs(time_interval.total_seconds())
+        dt = time_interval.total_seconds()
 
         Q = np.array([[dt**3 / 3., dt**2 / 2.],
-                      [dt**2 / 2., dt]])
-        C = block_diag(Q*q_x, Q*q_y, dt*q)
+                      [dt**2 / 2., dt]]) * np.sign(dt)
+        C = block_diag(Q*q_x, Q*q_y, abs(dt)*q)
 
         return CovarianceMatrix(C)
 

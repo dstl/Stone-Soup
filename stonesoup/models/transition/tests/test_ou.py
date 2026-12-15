@@ -32,13 +32,13 @@ def test_oumodel(sign):
                   [0, exp_kdt]])
 
     q11 = q/k ** 2*(dt - 2/k*(1 - exp_kdt)
-                    + 1/(2*k)*(1 - exp_2kdt)) * sign
+                    + 1/(2*k)*(1 - exp_2kdt))
     q12 = q/k*((1 - exp_kdt)/k
                - 1/(2*k)*(1 - exp_2kdt))
-    q22 = q/(2*k)*(1 - exp_2kdt) * sign
+    q22 = q/(2*k)*(1 - exp_2kdt)
 
     Q = np.array([[q11, q12],
-                  [q12, q22]])
+                  [q12, q22]]) * sign
 
     # Test non-float noise_diff_coeff error
     with pytest.raises(TypeError, match="'noise_diff_coeff' should be a "

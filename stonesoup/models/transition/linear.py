@@ -144,14 +144,13 @@ class ConstantNthDerivative(LinearGaussianTransitionModel, TimeVariantModel):
         return Fmat
 
     def covar(self, time_interval, **kwargs):
-        time_interval_sec = time_interval.total_seconds()
-        dt = abs(time_interval_sec)
+        dt = time_interval.total_seconds()
         N = self.constant_derivative
         if N == 1:
             covar = np.array([[dt**3 / 3, dt**2 / 2],
                               [dt**2 / 2, dt]])
         else:
-            Fmat = self.matrix(abs(time_interval), **kwargs)
+            Fmat = self.matrix(time_interval, **kwargs)
             Q = np.zeros((N + 1, N + 1))
             Q[N, N] = 1
             igrand = Fmat @ Q @ Fmat.T
@@ -159,7 +158,8 @@ class ConstantNthDerivative(LinearGaussianTransitionModel, TimeVariantModel):
             for l in range(0, N + 1):  # noqa: E741
                 for k in range(0, N + 1):
                     covar[l, k] = (igrand[l, k]*dt / (1 + N*2 - l - k))
-        covar *= self.noise_diff_coeff
+        # Integral of F(t) Q F(t)^T over [0, dt], or [dt, 0] when backward in time
+        covar *= np.sign(dt) * self.noise_diff_coeff
         return CovarianceMatrix(covar)
 
 
@@ -350,7 +350,7 @@ class NthDerivativeDecay(LinearGaussianTransitionModel, TimeVariantModel):
 
     @classmethod
     def _continouscovar(cls, t, N, K, k, l):  # noqa: E741
-        FcCont = abs(cls._continoustransitionmatrix(t, N, K))
+        FcCont = cls._continoustransitionmatrix(t, N, K)
         Q = np.zeros((N + 1, N + 1))
         Q[N, N] = 1
         CovarCont = FcCont @ Q @ FcCont.T
@@ -581,7 +581,7 @@ class SingerApproximate(Singer):
         """
 
         # time_interval_threshold is currently set arbitrarily.
-        time_interval_sec = abs(time_interval.total_seconds())
+        time_interval_sec = time_interval.total_seconds()
 
         # Only leading terms get calculated for speed.
         covar = np.array(
@@ -594,7 +594,7 @@ class SingerApproximate(Singer):
              [time_interval_sec**3 / 6,
               time_interval_sec**2 / 2,
               time_interval_sec]]
-        ) * self.noise_diff_coeff
+        ) * np.sign(time_interval_sec) * self.noise_diff_coeff
 
         return CovarianceMatrix(covar)
 
@@ -667,12 +667,13 @@ class KnownTurnRateSandwich(LinearGaussianTransitionModel, TimeVariantModel):
             The process noise covariance.
         """
         q1, q2 = self.turn_noise_diff_coeffs
-        dt = abs(time_interval.total_seconds())
+        dt = time_interval.total_seconds()
         covar_list = [model.covar(time_interval) for model in self.model_list]
+        # Integral over [0, dt], or [dt, 0] when backward in time
         ctc1 = np.array([[q1*dt**3/3, q1*dt**2/2],
-                         [q1*dt**2/2, q1*dt]])
+                         [q1*dt**2/2, q1*dt]]) * np.sign(dt)
         ctc2 = np.array([[q2*dt**3/3, q2*dt**2/2],
-                         [q2*dt**2/2, q2*dt]])
+                         [q2*dt**2/2, q2*dt]]) * np.sign(dt)
         return CovarianceMatrix(block_diag(ctc1, *covar_list, ctc2))
 
 
