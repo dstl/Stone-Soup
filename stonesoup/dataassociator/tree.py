@@ -121,6 +121,21 @@ class DetectionKDTreeMixIn(Base):
             for track in tracks}
 
 
+def _tpr_delete_interval(insert_time, current_time):
+    """Valid (start, end) time interval for deleting a TPR tree entry.
+
+    With out-of-sequence measurements, ``current_time`` can be earlier
+    than the entry's insertion time, which would produce an inverted
+    interval that rtree rejects. Fall back to a minimal interval just
+    after insertion in that case.
+    """
+    start = insert_time - 1e-6
+    end = current_time.astimezone(datetime.timezone.utc).timestamp()
+    if end <= start:
+        end = start + 1e-6
+    return (start, end)
+
+
 class TPRTreeMixIn(Base):
     """Detection TPR tree based mixin
 
@@ -168,6 +183,7 @@ class TPRTreeMixIn(Base):
             dimension=len(self.pos_mapping))
         self._tree = rtree.index.RtreeContainer(properties=tree_property)
         self._coords = dict()
+        self._tree_time = float('-inf')
 
     def _track_tree_coordinates(self, track):
         state_vector = track.mean[self.pos_mapping, :]
@@ -196,24 +212,43 @@ class TPRTreeMixIn(Base):
         c_time = sorted_tracks[0].timestamp
         for track in sorted_tracks:
             if track not in self._tree:  # track not in tree, so insert it
+                if (track in tracks
+                        and track.timestamp.astimezone(datetime.timezone.utc).timestamp()
+                        < self._tree_time):
+                    # A TPR tree cannot hold entries starting before its
+                    # current time (the most recent insertion time).
+                    # Out-of-sequence updates can produce such tracks;
+                    # leave them out of the tree so they are considered
+                    # for every detection below instead.
+                    continue
                 self._coords[track] = self._track_tree_coordinates(track)
                 self._tree.insert(track, self._coords[track])
+                self._tree_time = max(self._tree_time, self._coords[track][-1])
 
             elif track not in tracks:  # track in tree, but not in tracks now; remove it from tree
-                coords = self._coords[track][:-1] \
-                            + ((self._coords[track][-1] - 1e-6,
-                                c_time.astimezone(datetime.timezone.utc).timestamp()),)
+                coords = self._coords[track][:-1] + (_tpr_delete_interval(
+                    self._coords[track][-1], c_time),)
                 self._tree.delete(track, coords)
                 del self._coords[track]
             elif isinstance(track.state, Update):  # Track in tree, and updated; so update it.
-                coords = self._coords[track][:-1] \
-                            + ((self._coords[track][-1]-1e-6,
-                                c_time.astimezone(datetime.timezone.utc).timestamp()),)
+                coords = self._coords[track][:-1] + (_tpr_delete_interval(
+                    self._coords[track][-1], c_time),)
                 self._tree.delete(track, coords)
+                del self._coords[track]
+                if (track.timestamp.astimezone(datetime.timezone.utc).timestamp()
+                        < self._tree_time):
+                    # Out-of-sequence: cannot re-enter the tree yet.
+                    c_time = track.timestamp
+                    continue
                 self._coords[track] = self._track_tree_coordinates(track)
                 self._tree.insert(track, self._coords[track])
+                self._tree_time = max(self._tree_time, self._coords[track][-1])
             # Set current tree to tracks timestamp
             c_time = track.timestamp
+
+        # Tracks left out of the tree above (out-of-sequence timestamps)
+        # are considered candidates for every detection.
+        non_tree_tracks = [track for track in tracks if track not in self._tree]
 
         # With tree up to date, find tracks that intersect with detections
         track_detections = defaultdict(set)
@@ -235,16 +270,27 @@ class TPRTreeMixIn(Base):
 
             # Find intersections
             det_time = detection.timestamp.astimezone(datetime.timezone.utc).timestamp()
-            intersected_tracks = self._tree.intersection((
-                (*state_meas.ravel(), *state_meas.ravel()),
-                (0, 0)*len(self.pos_mapping),
-                (det_time, det_time + 1e-3)))
             try:
-                for track in intersected_tracks:
-                    track_detections[track].add(detection)
+                intersected_tracks = list(self._tree.intersection((
+                    (*state_meas.ravel(), *state_meas.ravel()),
+                    (0, 0)*len(self.pos_mapping),
+                    (det_time, det_time + 1e-3))))
+            except rtree.exceptions.RTreeError as err:
+                # TPR tree queries must intersect the tree's current horizon
+                # (from its most recent insertion time). Detections outside
+                # this window, e.g. out-of-sequence measurements, cannot be
+                # pre-filtered by the tree; fall back to all tracks so the
+                # hypothesiser still considers them.
+                if "horizon" not in str(err):
+                    raise
+                intersected_tracks = list(tracks)
             except KeyError:
                 self._reset_tree()
                 return self.generate_hypotheses(tracks, detections, timestamp, **kwargs)
+            for track in intersected_tracks:
+                track_detections[track].add(detection)
+            for track in non_tree_tracks:
+                track_detections[track].add(detection)
 
         return {track: self.hypothesiser.hypothesise(
             track, track_detections[track], timestamp, **kwargs)

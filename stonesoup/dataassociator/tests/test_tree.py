@@ -454,3 +454,40 @@ def test_kd_tree_measurement_models(distance_hypothesiser, predictor, updater, m
     with pytest.raises(
             RuntimeError, match="KDTree requires all detections have same measurement model"):
         nn_associator.associate(tracks, detections, timestamp)
+
+
+@pytest.mark.skipif(rtree is None, reason="'rtree' module not available")
+def test_tpr_tree_out_of_sequence_measurement(
+        distance_hypothesiser, measurement_model, vel_mapping, updater):
+    '''TPR tree must handle out-of-sequence detections without raising.
+
+    Regression test: querying or updating the TPR tree with times outside
+    its current horizon used to raise (see issue #782).
+    '''
+    nn_associator = TPRTreeNN(distance_hypothesiser, measurement_model,
+                              datetime.timedelta(hours=1), vel_mapping=vel_mapping)
+    timestamp = datetime.datetime.now()
+
+    t1 = Track([GaussianState(np.array([[0, 0.5, 0, 0.5]]), np.diag([1, 0.1, 1, 0.1]), timestamp)])
+    t2 = Track([GaussianState(np.array([[3, 0.5, 3, 0.5]]), np.diag([1, 0.1, 1, 0.1]), timestamp)])
+    tracks = {t1, t2}
+
+    for step in range(10):
+        timestamp += datetime.timedelta(seconds=10)
+        detections = {
+            Detection(np.array([[track.state_vector[0, 0]], [track.state_vector[2, 0]]]),
+                      timestamp)
+            for track in tracks}
+        if step == 5:
+            # Out-of-sequence detection, timestamped in the past
+            track = next(iter(tracks))
+            detections.add(Detection(
+                np.array([[track.state_vector[0, 0]], [track.state_vector[2, 0]]]),
+                timestamp - datetime.timedelta(seconds=30)))
+        associations = nn_associator.associate(tracks, detections, timestamp)
+        assert len(associations) == len(tracks)
+        for track, hypothesis in associations.items():
+            if hypothesis:
+                track.append(updater.update(hypothesis))
+            else:
+                track.append(hypothesis.prediction)
