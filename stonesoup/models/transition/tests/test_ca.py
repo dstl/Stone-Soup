@@ -59,15 +59,15 @@ def test_ca(ca_model_params, sign):
     mat_list = [base_mat for num in range(0, dim)]
     F = sp.linalg.block_diag(*mat_list)
 
-    base_covar = np.array([[abs(timediff)**5 / 20,
-                            abs(timediff)**4 / 8,
-                            abs(timediff)**3 / 6],
-                           [abs(timediff)**4 / 8,
-                            abs(timediff)**3 / 3,
-                            abs(timediff)**2 / 2],
-                           [abs(timediff)**3 / 6,
-                            abs(timediff)**2 / 2,
-                            abs(timediff)]])
+    base_covar = np.array([[timediff**5 / 20,
+                            timediff**4 / 8,
+                            timediff**3 / 6],
+                           [timediff**4 / 8,
+                            timediff**3 / 3,
+                            timediff**2 / 2],
+                           [timediff**3 / 6,
+                            timediff**2 / 2,
+                            timediff]]) * sign
     covar_list = [base_covar*noise_diff_coeffs[i]
                   for i in range(0, dim)]
     Q = sp.linalg.block_diag(*covar_list)

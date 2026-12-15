@@ -87,23 +87,23 @@ def test_singer(singer_model_params, sign):
                (2 * alpha_time**3) / 3 -
                2 * alpha_time**2 -
                4 * alpha_time * e_neg_at) /
-              (2 * damping_coeff**5)) * sign,
+              (2 * damping_coeff**5)),
               (alpha_time - (1 - e_neg_at))**2 /
               (2 * damping_coeff**4),
               ((1 - e_neg2_at) - 2 * alpha_time * e_neg_at) /
-              (2 * damping_coeff**3) * sign],
+              (2 * damping_coeff**3)],
              [(alpha_time - (1 - e_neg_at))**2 /
               (2 * damping_coeff**4),
               (2 * alpha_time - 4 * (1 - e_neg_at) + (1 - e_neg2_at)) /
-              (2 * damping_coeff**3) * sign,
+              (2 * damping_coeff**3),
               (1 - e_neg_at)**2 /
               (2 * damping_coeff**2)],
              [((1 - e_neg2_at) - 2 * alpha_time * e_neg_at) /
-              (2 * damping_coeff**3) * sign,
+              (2 * damping_coeff**3),
               (1 - e_neg_at)**2 /
               (2 * damping_coeff**2),
-              (1 - e_neg2_at) / (2 * damping_coeff) * sign]]
-        ) * noise_diff_coeff)
+              (1 - e_neg2_at) / (2 * damping_coeff)]]
+        ) * sign * noise_diff_coeff)
 
     F = sp.linalg.block_diag(*mat_list)
     Q = sp.linalg.block_diag(*covar_list)

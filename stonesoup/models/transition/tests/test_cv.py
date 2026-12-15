@@ -23,10 +23,10 @@ def test_cvmodel(sign):
     # Model-related components
     noise_diff_coeff = 0.001  # m/s^2
     F = np.array([[1, timediff], [0, 1]])
-    Q = np.array([[abs(timediff)**3 / 3,
-                   abs(timediff)**2 / 2],
-                  [abs(timediff)**2 / 2,
-                   abs(timediff)]]) * noise_diff_coeff
+    Q = np.array([[timediff**3 / 3,
+                   timediff**2 / 2],
+                  [timediff**2 / 2,
+                   timediff]]) * sign * noise_diff_coeff
 
     # Test non-float noise_diff_coeff error
     with pytest.raises(TypeError, match="'noise_diff_coeff' should be a "

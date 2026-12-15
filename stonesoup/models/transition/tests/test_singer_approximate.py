@@ -63,15 +63,15 @@ def test_singer_approximate(singer_model_params, sign):  # noqa: F811
               np.exp(-damping_coeffdt)]]))
 
         covar_list.append(np.array(
-            [[abs(timediff)**5 / 20,
-              abs(timediff)**4 / 8,
-              abs(timediff)**3 / 6],
-             [abs(timediff)**4 / 8,
-              abs(timediff)**3 / 3,
-              abs(timediff)**2 / 2],
-             [abs(timediff)**3 / 6,
-              abs(timediff)**2 / 2,
-              abs(timediff)]]) * noise_diff_coeff)
+            [[timediff**5 / 20,
+              timediff**4 / 8,
+              timediff**3 / 6],
+             [timediff**4 / 8,
+              timediff**3 / 3,
+              timediff**2 / 2],
+             [timediff**3 / 6,
+              timediff**2 / 2,
+              timediff]]) * sign * noise_diff_coeff)
 
     F = sp.linalg.block_diag(*mat_list)
     Q = sp.linalg.block_diag(*covar_list)

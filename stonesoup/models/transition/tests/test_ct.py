@@ -41,22 +41,22 @@ def test_ctmodel(sign):
 
     qx = turn_noise_diff_coeffs[0]
     qy = turn_noise_diff_coeffs[1]
-    Q = np.array([[qx * abs(timediff)**3 / 3,
-                   qx * abs(timediff)**2 / 2,
+    Q = np.array([[qx * timediff**3 / 3,
+                   qx * timediff**2 / 2,
                    0,
                    0],
-                  [qx * abs(timediff)**2 / 2,
-                   qx * abs(timediff),
+                  [qx * timediff**2 / 2,
+                   qx * timediff,
                    0,
                    0],
                   [0,
                    0,
-                   qy * abs(timediff)**3 / 3,
-                   qy * abs(timediff)**2 / 2],
+                   qy * timediff**3 / 3,
+                   qy * timediff**2 / 2],
                   [0,
                    0,
-                   qy * abs(timediff)**2 / 2,
-                   qy * abs(timediff)]])
+                   qy * timediff**2 / 2,
+                   qy * timediff]]) * sign
 
     # Ensure ```model_obj.transfer_function(time_interval)``` returns F
     assert np.array_equal(F, model_obj.jacobian(State(state_vec),
