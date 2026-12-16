@@ -6,7 +6,7 @@ from .base import Tracker, _TrackerMixInNext
 from ..base import Property
 from ..dataassociator import DataAssociator
 from ..deleter import Deleter
-from ..functions import gm_reduce_single
+from ..functions import bayesian_search_update, gm_reduce_single
 from ..initiator import Initiator
 from ..reader import DetectionReader
 from ..types.array import StateVectors
@@ -329,11 +329,6 @@ class BayesianSearchMultiTargetTracker(MultiTargetTracker):
         doc="Predictor used to predict the particle distribution"
         "over the unknown target distribution")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        self._log_det_prob = np.log(self.detection_probability)
-
     @property
     def platforms(self):
         return getattr(self.detector, "platforms", set())
@@ -354,23 +349,8 @@ class BayesianSearchMultiTargetTracker(MultiTargetTracker):
         prediction = self.search_predictor.predict(self.search_state,
                                                    timestamp=time)
 
-        # Update particles using log maths and log weights
-        update = ParticleState.from_state(prediction)
-        for sensor in self.sensors:
-
-            # Get visible particles for the sensor in question
-            vis_parts = sensor.is_detectable(update)
-
-            # Calculate the multiplier for incrementing the existence probability for all other
-            # particles.
-            non_vis_multiplier = \
-                np.sum(-1*np.log1p(-np.exp(update.log_weight[vis_parts]+self._log_det_prob)))
-
-            update.log_weight += non_vis_multiplier
-
-            # Decrease existence probability for particles in the FOV
-            update.log_weight[vis_parts] += np.log1p(-self.detection_probability)
-
-        self.search_state = update
+        # Update search weights given no detections of undetected targets
+        self.search_state = bayesian_search_update(
+            prediction, self.sensors, self.detection_probability)
 
         return time, self.tracks

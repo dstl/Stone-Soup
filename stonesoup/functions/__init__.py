@@ -1357,3 +1357,45 @@ def batch_multivariate_normal_logpdf(vectors, states):
         )
 
     return logpdfs
+
+
+def bayesian_search_update(search_state, sensors, detection_probability):
+    r"""Bayesian search update of a search state given no detections.
+
+    The search state is a :class:`~.ParticleState` whose particles represent search cells, with
+    log weights representing the (log) likelihood that an undetected target exists in each cell.
+    For each sensor in turn, the weights of cells within the sensor's field of view (as given by
+    :meth:`~.Sensor.is_detectable`) are reduced by a factor of :math:`1 - P_D`, and all weights
+    are scaled by :math:`\prod_{i \in \text{FOV}}(1 - w_i P_D)^{-1}`, where :math:`w_i` are the
+    weights of the cells in view.
+
+    This does not modify the input state.
+
+    Parameters
+    ----------
+    search_state : :class:`~.ParticleState`
+        Search state to update, which should already be predicted to the sensing time.
+    sensors : Iterable of :class:`~.Sensor`
+        Sensors which have searched the space, in their post action configuration.
+    detection_probability : float
+        Probability of detecting a target in a search cell within a sensor's field of view.
+
+    Returns
+    -------
+    : :class:`~.ParticleState`
+        Updated search state, of the same type as `search_state`.
+    """
+    log_det_prob = np.log(detection_probability)
+    log_miss_prob = np.log1p(-detection_probability)
+
+    log_weight = np.array(search_state.log_weight, dtype=np.float64)  # copy to avoid mutation
+    for sensor in sensors:
+        vis_parts = sensor.is_detectable(search_state)
+
+        # Increase likelihood for all cells given that nothing was detected in view
+        log_weight += -np.sum(np.log1p(-np.exp(log_weight[vis_parts] + log_det_prob)))
+
+        # Decrease likelihood for the cells in view
+        log_weight[vis_parts] += log_miss_prob
+
+    return search_state.from_state(search_state, log_weight=log_weight)

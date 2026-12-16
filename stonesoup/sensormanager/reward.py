@@ -7,6 +7,7 @@ import numpy as np
 
 from ..base import Base, Property
 from ..dataassociator import DataAssociator
+from ..functions import bayesian_search_update
 from ..measures import Euclidean, KLDivergence
 from ..platform import Platform
 from ..predictor import Predictor
@@ -21,8 +22,7 @@ from ..types.groundtruth import GroundTruthState
 from ..types.hypothesis import SingleHypothesis
 from ..types.prediction import Prediction
 from ..types.shape import AreaOfInterest
-from ..types.state import State
-from ..types.prediction import ParticleState
+from ..types.state import ParticleState, State
 from ..types.track import Track
 from ..updater import Updater
 from ..updater.kalman import ExtendedKalmanUpdater
@@ -666,33 +666,41 @@ class AOIRewardFunction2D(RewardFunction):
 
 class ExistenceLikelihoodRewardFunction(RewardFunction):
     """A function for rewarding sensing actions that cover the highest probability of
-    existence with the sensor FOV."""
+    existence with the sensor FOV.
+
+    The reward is the sum of the weights of a search state (a :class:`~.ParticleState` whose
+    particles represent search cells, e.g. :attr:`.BayesianSearchMultiTargetTracker.search_state`)
+    that fall within the field of view of the sensors, once predicted to the action time.
+
+    The search state is provided via the `search_state` keyword argument, which sensor managers
+    forward from :meth:`~.SensorManager.choose_actions`. When :attr:`return_tracks` is `True`,
+    the search state is also returned, as a dictionary of keyword arguments
+    ``{'search_state': updated_search_state}``. The search state is updated
+    (via :func:`~.bayesian_search_update`) for a missed detection in the chosen configuration's
+    field of view. This allows multi-step planners, such as
+    :class:`~.MonteCarloTreeSearchSensorManager`, to propagate the search state through
+    successive actions, so that areas already searched become less rewarding.
+    """
 
     predictor: ParticlePredictor = Property(doc="Predictor for predicting the movement of "
                                                 "undiscovered targets")
 
     return_tracks: bool = Property(default=False,
-                                   doc="A flag for allowing the predicted track, "
-                                       "used to calculate the reward, to be "
-                                       "returned.")
+                                   doc="A flag for allowing the tracks and the updated search "
+                                       "state to be returned along with the reward, as "
+                                       "``(reward, tracks, {'search_state': search_state})``. "
+                                       "Required by tree search based sensor managers.")
 
     detection_probability: float = Property(default=0.9,
                                             doc="Detection probability for detecting an "
                                                 "undetected target in a search cell")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-        self._log_det_prob = np.log(self.detection_probability)
-
     def __call__(self, config: Mapping[Sensor, Sequence[Action]], tracks: set[Track],
                  metric_time: datetime.datetime, search_state: ParticleState = None,
-                 *args, **kwargs):
+                 **kwargs):
 
         if search_state is None:
-            ValueError('Search state has not been provided to the reward function.')
-
-        weight_sum = 0
+            raise ValueError('Search state has not been provided to the reward function.')
 
         memo = {}
         predicted_sensors = set()
@@ -708,25 +716,16 @@ class ExistenceLikelihoodRewardFunction(RewardFunction):
                 elif isinstance(actionable, Platform):
                     predicted_sensors.update(predicted_actionable.sensors)
 
-        prediction = self.predictor.predict(copy.deepcopy(search_state),
-                                            timestamp=metric_time)
+        prediction = self.predictor.predict(search_state, timestamp=metric_time)
 
+        # Sum weight in view of each sensor, accounting for previous sensors' coverage
         weight_in_view = 0
+        update = prediction
         for sensor in predicted_sensors:
+            weight_in_view += np.sum(update.weight[sensor.is_detectable(update)])
+            update = bayesian_search_update(update, {sensor}, self.detection_probability)
 
-            vis_parts = sensor.is_detectable(prediction)
-
-            weight_in_view += np.sum(prediction[vis_parts].weight)
-
-            non_vis_multiplier = \
-                np.sum(-1*np.log1p(-np.exp(prediction.log_weight[vis_parts]+self._log_det_prob)))
-
-            prediction.log_weight += non_vis_multiplier
-
-            prediction.log_weight[vis_parts] += np.log1p(-self.detection_probability)
-
-        # May need to add something that does tracking so tracks can be updated for MCTS
         if self.return_tracks:
-            return weight_in_view, tracks
+            return weight_in_view, tracks, {'search_state': update}
         else:
             return weight_in_view

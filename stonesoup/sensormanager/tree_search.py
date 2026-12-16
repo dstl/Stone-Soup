@@ -68,6 +68,14 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
     is the :attr:`niterations` attribute, the best child to the root node in the tree
     is determined and returned from the :meth:`choose_actions`. The user can select which
     criteria used to select this best action by defining the :attr:`best_child_policy`.
+    Any additional keyword arguments passed to :meth:`choose_actions` are forwarded to the
+    :attr:`reward_function`. As with the tracks, these can represent part of the belief state
+    which evolves with each simulated action (e.g. the search state used by
+    :class:`~.ExistenceLikelihoodRewardFunction` for Bayesian search). To support this, the
+    :attr:`reward_function` may return a third value, a dictionary of updated keyword
+    arguments, i.e. ``(reward, tracks, kwargs)``. These are stored on the new node and used,
+    in place of the parent node's, when simulating actions from it.
+
     The initial implementation of MCTS with rollout (:class:`~.MCTSRolloutSensorManager`)
     can be seen in work by Glover et al [1]_ and further detail on MCTS and its
     variations can also be seen in [2]_.
@@ -86,7 +94,10 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
         default=None, doc="A function or class designed to work out the reward associated with an "
                           "action or set of actions. This will be implemented to evaluate each "
                           "action within the rollout with the discounted sum being stored at "
-                          "the node representing the first action.")
+                          "the node representing the first action. It must return "
+                          "``(reward, tracks)``, or ``(reward, tracks, kwargs)`` where ``kwargs`` "
+                          "is a dictionary of updated keyword arguments to pass to the reward "
+                          "function for subsequent actions.")
 
     niterations: int = Property(
         default=100, doc="The number of iterations of the tree search process to be carried out.")
@@ -141,6 +152,9 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
             Random state used to select configurations to simulate (and for any rollout), and
             passed to the reward function (overriding its seed). Default `None`, where the sensor
             manager's own random state is used (see :mod:`stonesoup.random`).
+        **kwargs
+            Keyword arguments passed to the :attr:`reward_function` at the root of the tree,
+            e.g. ``search_state``. These may be updated by the reward function down the tree.
 
         Returns
         -------
@@ -159,6 +173,7 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
                   'reward': 0,
                   'action_value': 0,
                   'tracks': copy.deepcopy(tracks),
+                  'reward_kwargs': kwargs,  # additional arguments to the reward function
                   'timestamp': timestamp-self.time_step,
                   'level': 0}]
 
@@ -213,6 +228,7 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
                               'action_value': 0,
                               'timestamp': next_timestamp,
                               'tracks': set(),
+                              'reward_kwargs': nodes[node_indx]['reward_kwargs'],
                               'level': level})
 
                 selected_config = copy.deepcopy(nodes[node_indx]['configs'].pop(config_indx))
@@ -299,13 +315,23 @@ class MonteCarloTreeSearchSensorManager(RandomMixIn, SensorManager):
         """
 
         _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
-        reward, updates = self.reward_function(node['config'],
-                                               parent_node['tracks'],
-                                               node['timestamp'],
-                                               **random_kwargs)
+        reward, updates, node['reward_kwargs'] = self._evaluate_reward(
+            node['config'], parent_node['tracks'], node['timestamp'],
+            parent_node['reward_kwargs'], **random_kwargs)
         future_reward = None
 
         return reward, future_reward, updates
+
+    def _evaluate_reward(self, config, tracks, timestamp, reward_kwargs, **kwargs):
+        """Calls the reward function, returning the reward, updated tracks and the keyword
+        arguments to use for the reward function in subsequent actions."""
+
+        reward, updates, *updated_kwargs = self.reward_function(
+            config, tracks, timestamp, **reward_kwargs, **kwargs)
+        if updated_kwargs:
+            reward_kwargs = {**reward_kwargs, **updated_kwargs[0]}
+
+        return reward, updates, reward_kwargs
 
 
 class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
@@ -335,12 +361,12 @@ class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
         rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         reward_list = []
         # calculate reward of new node
-        reward, updates = self.reward_function(node['config'],
-                                               parent_node['tracks'],
-                                               node['timestamp'],
-                                               **random_kwargs)
+        reward, updates, node['reward_kwargs'] = self._evaluate_reward(
+            node['config'], parent_node['tracks'], node['timestamp'],
+            parent_node['reward_kwargs'], **random_kwargs)
         reward_list.append(reward)
         updates_ = updates
+        reward_kwargs_ = node['reward_kwargs']
 
         tmp_sensors = OrderedSet()
         for sensor, actions in copy.deepcopy(node['config']).items():
@@ -373,8 +399,8 @@ class MCTSRolloutSensorManager(MonteCarloTreeSearchSensorManager):
             random_config_indx = rng.choice(action_count)
             random_config = configs[random_config_indx]
 
-            reward, updates_ = self.reward_function(random_config, updates_, timestamp,
-                                                    **random_kwargs)
+            reward, updates_, reward_kwargs_ = self._evaluate_reward(
+                random_config, updates_, timestamp, reward_kwargs_, **random_kwargs)
 
             reward *= self.discount_factor**(d+1)
             reward_list.append(reward)
