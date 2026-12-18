@@ -9,9 +9,10 @@ import warnings
 
 from ...types.angle import Bearing, Elevation
 from ...types.array import CovarianceMatrix, Matrix, StateVector, StateVectors
-from ...types.state import GaussianState, State
+from ...types.state import GaussianState, ParticleState, State
 from ...types.detection import Detection
 from .. import (
+    bayesian_search_update,
     cart2angles,
     cart2sphere,
     cholesky_eps,
@@ -598,3 +599,38 @@ def test_stochastic_cubature_rule_points_random_state(order):
             3, order, random_state=np.random.default_rng(1))
     assert np.array_equal(points, points2)
     assert np.array_equal(weights, weights2)
+
+
+class _MaskSensor:
+    def __init__(self, mask):
+        self.mask = np.asarray(mask)
+
+    def is_detectable(self, state):
+        return self.mask
+
+
+def test_bayesian_search_update():
+    weights = np.array([0.3, 0.2, 0.05, 0.05])
+    search_state = ParticleState(StateVectors(np.zeros((2, 4))), weight=weights)
+    original_log_weight = search_state.log_weight.copy()
+    det_prob = 0.9
+
+    update = bayesian_search_update(
+        search_state, [_MaskSensor([True, False, False, False])], det_prob)
+
+    expected = weights / (1 - weights[0]*det_prob)
+    expected[0] *= 1 - det_prob
+    assert isinstance(update, ParticleState)
+    assert np.allclose(update.weight.astype(float), expected)
+    # Input not modified
+    assert np.array_equal(search_state.log_weight, original_log_weight)
+
+    # Multiple sensors applied sequentially
+    sensors = [_MaskSensor([True, False, False, False]), _MaskSensor([False, True, False, False])]
+    update_multi = bayesian_search_update(search_state, sensors, det_prob)
+    expected_multi = bayesian_search_update(update, sensors[1:], det_prob)
+    assert np.allclose(update_multi.log_weight, expected_multi.log_weight)
+
+    # No sensors leaves weights unchanged
+    assert np.allclose(bayesian_search_update(search_state, [], det_prob).log_weight,
+                       original_log_weight)

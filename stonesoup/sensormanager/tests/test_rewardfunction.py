@@ -1,13 +1,20 @@
-from datetime import datetime
+import copy
+from datetime import datetime, timedelta
 
 import pytest
 import numpy as np
 
 from ...base import Property
 from ..reward import (RewardFunction, AdditiveRewardFunction, MultiplicativeRewardFunction,
-                      FOVInteractionRewardFunction, AOIRewardFunction2D)
+                      ExistenceLikelihoodRewardFunction, FOVInteractionRewardFunction,
+                      AOIRewardFunction2D)
 from ...sensor.sensor import Sensor
-from ...types.state import State
+from ...models.transition.linear import CombinedLinearGaussianTransitionModel, \
+    ConstantVelocity
+from ...predictor.particle import ParticlePredictor
+from ...sensor.radar import RadarRotatingBearingRange
+from ...types.array import StateVector, StateVectors
+from ...types.state import ParticleState, State
 from ...types.track import Track
 from ...types.shape import AreaOfInterest
 
@@ -238,3 +245,77 @@ def test_aoi_reward2d_threshold_matching(area_kwargs, interest_thresholds,
     )
 
     assert aoi_reward(config=None, tracks={DummyTrack([5.0, 5.0])}, metric_time=None) == expected_score  # noqa: E501
+
+
+@pytest.fixture
+def search_scenario():
+    timestamp = datetime(2026, 1, 1)
+    # Search cells at bearings 0, pi/2, pi and -pi/2 from sensor
+    cells = StateVectors([[10, 0, 0, 0], [0, 0, 10, 0], [-10, 0, 0, 0], [0, 0, -10, 0]]).T
+    search_state = ParticleState(cells, weight=np.array([0.3, 0.2, 0.05, 0.05]),
+                                 timestamp=timestamp)
+    predictor = ParticlePredictor(
+        CombinedLinearGaussianTransitionModel([ConstantVelocity(1e-6)]*2))
+    sensor = RadarRotatingBearingRange(
+        position_mapping=(0, 2), noise_covar=np.eye(2), position=StateVector([0, 0]),
+        ndim_state=4, rpm=60, fov_angle=np.radians(30), dwell_centre=StateVector([0.0]),
+        max_range=np.inf, resolution=np.radians(90))
+    sensor.timestamp = timestamp
+    return timestamp, search_state, predictor, sensor
+
+
+def _dwell_config(sensor, timestamp, bearing):
+    for actions in sensor.actions(timestamp):
+        for action in actions:
+            if np.isclose(float(action.target_value), bearing):
+                return {sensor: [action]}
+
+
+def test_existence_likelihood_reward(search_scenario):
+    timestamp, search_state, predictor, sensor = search_scenario
+    original_log_weight = search_state.log_weight.copy()
+    next_time = timestamp + timedelta(seconds=1)
+
+    reward_function = ExistenceLikelihoodRewardFunction(predictor, detection_probability=0.9)
+    with pytest.raises(ValueError, match="Search state has not been provided"):
+        reward_function(_dwell_config(sensor, next_time, 0), set(), next_time)
+
+    reward = reward_function(_dwell_config(sensor, next_time, 0), set(), next_time,
+                             search_state=search_state)
+    assert float(reward) == pytest.approx(0.3)
+    reward = reward_function(_dwell_config(sensor, next_time, np.pi/2), set(), next_time,
+                             search_state=search_state)
+    assert float(reward) == pytest.approx(0.2)
+    # Search state not modified
+    assert np.array_equal(search_state.log_weight, original_log_weight)
+
+
+def test_existence_likelihood_reward_returns_search_state(search_scenario):
+    timestamp, search_state, predictor, sensor = search_scenario
+    reward_function = ExistenceLikelihoodRewardFunction(
+        predictor, detection_probability=0.9, return_tracks=True)
+    tracks = {Track()}
+
+    time1 = timestamp + timedelta(seconds=1)
+    config = _dwell_config(sensor, time1, 0)
+    reward, out_tracks, kwargs = reward_function(config, tracks, time1,
+                                                 search_state=search_state)
+    assert float(reward) == pytest.approx(0.3)
+    assert out_tracks is tracks
+    updated_state = kwargs['search_state']
+    assert updated_state.timestamp == time1
+    expected = np.array([0.3*0.1, 0.2, 0.05, 0.05]) / (1 - 0.3*0.9)
+    assert np.allclose(updated_state.weight.astype(float), expected)
+
+    # Having searched bearing 0, bearing pi/2 should now be more rewarding
+    sensor_after = copy.deepcopy(sensor)
+    sensor_after.add_actions(config[sensor])
+    sensor_after.act(time1)
+    time2 = time1 + timedelta(seconds=1)
+    reward_same, *_ = reward_function(_dwell_config(sensor_after, time2, 0), tracks, time2,
+                                      **kwargs)
+    reward_other, *_ = reward_function(_dwell_config(sensor_after, time2, np.pi/2), tracks,
+                                       time2, **kwargs)
+    assert float(reward_same) == pytest.approx(expected[0])
+    assert float(reward_other) == pytest.approx(expected[1])
+    assert reward_other > reward_same

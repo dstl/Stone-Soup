@@ -1166,3 +1166,45 @@ def test_kld_data_associator_set_order():
                 for detection in associate.call_args.args[1]]
 
     check_set_order_independence(run)
+
+
+def _search_radar(timestamp):
+    sensor = RadarRotatingBearingRange(
+        position_mapping=(0, 2), noise_covar=np.eye(2), position=StateVector([0, 0]),
+        ndim_state=4, rpm=60, fov_angle=np.radians(30), dwell_centre=StateVector([0.0]),
+        max_range=np.inf, resolution=np.radians(90))
+    sensor.timestamp = timestamp
+    return sensor
+
+
+@pytest.mark.parametrize('sensor_manager_class, manager_kwargs', [
+    (MonteCarloTreeSearchSensorManager, {}),
+    (MonteCarloTreeSearchSensorManager, {'search_depth': 2}),
+    (MCTSRolloutSensorManager, {'rollout_depth': 3}),
+    (MCTSRolloutSensorManager, {'search_depth': 2}),
+], ids=['MCTS', 'MCTSSearchDepth', 'MCTSRollout', 'MCTSRolloutSearchDepth'])
+def test_mcts_reward_kwargs_propagation(sensor_manager_class, manager_kwargs):
+    """Reward function keyword arguments returned by the reward function should be passed to
+    the reward function for subsequent actions, both down the tree and in rollout."""
+    time_start = datetime(2026, 1, 1)
+    time_step = timedelta(seconds=1)
+
+    calls = []
+
+    def reward_function(config, tracks, metric_time, *, depth, constant, **kwargs):
+        calls.append((metric_time, depth, constant))
+        return 1, tracks, {'depth': depth + 1}
+
+    sensor_manager = sensor_manager_class(
+        sensors={_search_radar(time_start)}, reward_function=reward_function, niterations=50,
+        time_step=time_step, **manager_kwargs)
+    first_time = time_start + time_step
+    sensor_manager.choose_actions(set(), first_time, depth=0, constant='const')
+
+    assert calls
+    assert any(depth > 0 for _, depth, _ in calls)
+    for metric_time, depth, constant in calls:
+        # Depth (number of preceding simulated actions) should match the time into the future
+        assert metric_time - first_time == depth * time_step
+        # Keyword arguments not returned by the reward function should be passed unchanged
+        assert constant == 'const'

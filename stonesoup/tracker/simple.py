@@ -6,7 +6,7 @@ from .base import Tracker, _TrackerMixInNext
 from ..base import Property
 from ..dataassociator import DataAssociator
 from ..deleter import Deleter
-from ..functions import gm_reduce_single
+from ..functions import bayesian_search_update, gm_reduce_single
 from ..initiator import Initiator
 from ..reader import DetectionReader
 from ..types.array import StateVectors
@@ -14,7 +14,9 @@ from ..types.orderedset import OrderedSet
 from ..types.prediction import GaussianStatePrediction
 from ..types.track import Track
 from ..types.update import GaussianStateUpdate
+from ..types.state import ParticleState
 from ..updater import Updater
+from ..predictor.particle import ParticlePredictor
 
 
 class SingleTargetTracker(_TrackerMixInNext, Tracker):
@@ -310,5 +312,45 @@ class MultiTargetMixtureTracker(_TrackerMixInNext, Tracker):
         self._tracks -= self.deleter.delete_tracks(self.tracks)
         self._tracks |= self.initiator.initiate(
             unassociated_detections, time)
+
+        return time, self.tracks
+
+
+class BayesianSearchMultiTargetTracker(MultiTargetTracker):
+
+    search_state: ParticleState = Property(
+        doc="State object which stores particles representing grid cells "
+            "and associated search weights")
+
+    detection_probability: float = Property(
+        doc="Deteciton probability used to update search weights.")
+
+    search_predictor: ParticlePredictor = Property(
+        doc="Predictor used to predict the particle distribution"
+        "over the unknown target distribution")
+
+    @property
+    def platforms(self):
+        return getattr(self.detector, "platforms", set())
+
+    @property
+    def sensors(self):
+        sensor_set = set()
+        for platform in self.platforms:
+            sensor_set.update(platform.sensors)
+        sensor_set.update(getattr(self.detector, "sensors", set()))
+
+        return sensor_set
+
+    def __next__(self):
+        time, _ = super(BayesianSearchMultiTargetTracker, self).__next__()
+
+        # Predict over undetected target distribution
+        prediction = self.search_predictor.predict(self.search_state,
+                                                   timestamp=time)
+
+        # Update search weights given no detections of undetected targets
+        self.search_state = bayesian_search_update(
+            prediction, self.sensors, self.detection_probability)
 
         return time, self.tracks

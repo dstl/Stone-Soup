@@ -231,8 +231,7 @@ class GreedySensorManager(SensorManager):
             selected_actions = [None] * nchoose
             for action in action_choices:
                 # calculate reward for each action
-                reward = self.reward_function(
-                    {actionable: action}, tracks, timestamp, **kwargs)
+                reward = self.reward_function({actionable: action}, tracks, timestamp, **kwargs)
                 if reward > min(best_rewards):
                     selected_actions[np.argmin(best_rewards)] = action
                     best_rewards[np.argmin(best_rewards)] = reward
