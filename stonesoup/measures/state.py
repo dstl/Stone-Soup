@@ -346,8 +346,10 @@ class SquaredGaussianHellinger(Measure):
             # extract the mapped covariance data
             rows = np.array(self.mapping, dtype=np.intp)
             columns = np.array(self.mapping, dtype=np.intp)
+            rows2 = np.array(self.mapping2, dtype=np.intp)
+            columns2 = np.array(self.mapping2, dtype=np.intp)
             sigma1 = state1.covar[rows[:, np.newaxis], columns]
-            sigma2 = state2.covar[rows[:, np.newaxis], columns]
+            sigma2 = state2.covar[rows2[:, np.newaxis], columns2]
         else:
             mu1 = state_vector1
             mu2 = state_vector2

@@ -162,7 +162,48 @@ def test_hellinger_partial_mapping(mapping_type):
     mapping = mapping_type([0, 1])
     mapping2 = np.array([0, 3])
     measure = measures.GaussianHellinger(mapping=mapping, mapping2=mapping2)
-    assert np.isclose(measure(state_u, state_v), 0.913, atol=1e-3)
+    assert np.isclose(measure(state_u, state_v), 0.829, atol=1e-3)
+
+
+@pytest.mark.parametrize('measure_class',
+                         [measures.SquaredGaussianHellinger, measures.GaussianHellinger])
+def test_hellinger_different_mappings(measure_class):
+    rng = np.random.default_rng(1)
+
+    def random_state(mean):
+        factor = rng.normal(size=(4, 4))
+        return GaussianState(StateVector(mean), CovarianceMatrix(factor @ factor.T + np.eye(4)))
+
+    state1 = random_state([1., 2., 3., 4.])
+    state2 = random_state([4., 3., 2., 1.])
+    mapping, mapping2 = [0, 2], [3, 1]
+    measure = measure_class(mapping=mapping, mapping2=mapping2)
+    expected = measure_class()(
+        GaussianState(state1.mean[mapping, :], state1.covar[np.ix_(mapping, mapping)]),
+        GaussianState(state2.mean[mapping2, :], state2.covar[np.ix_(mapping2, mapping2)]))
+    assert np.isclose(measure(state1, state2), expected)
+
+    # N(0, 1) against dimension 1 (variance 9) of a 3-d state. For two 1-d Gaussians with
+    # equal means the squared Hellinger distance is 1 - sqrt(2 * s1 * s2 / (s1**2 + s2**2)),
+    # with the standard deviations s1 = 1 and s2 = 3.
+    measure = measure_class(mapping=[0], mapping2=[1])
+    state_1d = GaussianState(StateVector([0.]), CovarianceMatrix([[1.]]))
+    state_3d = GaussianState(StateVector([5., 0., 7.]), CovarianceMatrix(np.diag([2., 9., 4.])))
+    squared = 1 - np.sqrt(2 * 1 * 3 / (1 + 9))
+    expected = squared if measure_class is measures.SquaredGaussianHellinger else np.sqrt(squared)
+    assert np.isclose(measure(state_1d, state_3d), expected)
+
+
+@pytest.mark.parametrize('measure_class',
+                         [measures.SquaredGaussianHellinger, measures.GaussianHellinger])
+def test_hellinger_lower_dimensional_state2(measure_class):
+    track = GaussianState(
+        StateVector([1., 2., 3., 4.]), CovarianceMatrix(np.diag([1., 2., 3., 4.])))
+    state = GaussianState(StateVector([1.5, 2.5]), CovarianceMatrix(np.diag([2., 5.])))
+    measure = measure_class(mapping=[0, 2], mapping2=[0, 1])
+    expected = measure_class()(
+        GaussianState(StateVector([1., 3.]), CovarianceMatrix(np.diag([1., 3.]))), state)
+    assert np.isclose(measure(track, state), expected)
 
 
 def test_mahalanobis_full_mapping(mapping_type):
