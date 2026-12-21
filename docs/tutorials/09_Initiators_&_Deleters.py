@@ -20,11 +20,11 @@ from datetime import datetime
 from datetime import timedelta
 
 import numpy as np
-from ordered_set import OrderedSet
 
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \
                                                ConstantVelocity
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
+from stonesoup.types.orderedset import OrderedSet
 
 np.random.seed(1991)
 

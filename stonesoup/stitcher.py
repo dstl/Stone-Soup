@@ -1,7 +1,6 @@
 from collections import defaultdict
 from copy import deepcopy
 from datetime import timedelta
-from functools import lru_cache
 
 import numpy as np
 from scipy.optimize import linear_sum_assignment
@@ -11,6 +10,7 @@ from .hypothesiser import Hypothesiser
 from .models.measurement.linear import LinearGaussian
 from .types.detection import Detection
 from .types.track import Track
+from .types.orderedset import OrderedSet
 
 
 class TrackStitcher(Base):
@@ -31,7 +31,6 @@ class TrackStitcher(Base):
         default=timedelta(seconds=30))
 
     @staticmethod
-    @lru_cache()
     def _extract_detection(track, backward=False):
         state = track[-1] if backward else track[0]
         return Detection(state_vector=state.state_vector,
@@ -62,18 +61,24 @@ class TrackStitcher(Base):
         endpoint of a track segment
         """
         x_forward = defaultdict(dict)
+        # Detections are cached only for the duration of this call, so a
+        # track that later changes isn't served a stale endpoint, and tracks
+        # aren't kept alive after stitching
+        detections = {}
         for n in range(int((min(track[0].timestamp for track in tracks) -
                             start_time).total_seconds()),
                        int((max(track[-1].timestamp for track in tracks) -
                             start_time).total_seconds())):
             poss_tracks = []
-            poss_detections = set()
+            poss_detections = OrderedSet()
             for track in tracks:
                 timestamp = start_time + timedelta(seconds=n)
                 if (timestamp - self.search_window) <= track[-1].timestamp < timestamp:
                     poss_tracks.append(track)
                 if timestamp < track[0].timestamp <= (timestamp + timedelta(seconds=1)):
-                    poss_detections.add(self._extract_detection(track))
+                    if track not in detections:
+                        detections[track] = self._extract_detection(track)
+                    poss_detections.add(detections[track])
             if not poss_detections:
                 continue
             for track in poss_tracks:
@@ -92,19 +97,23 @@ class TrackStitcher(Base):
         the endpoint of a track segment
         """
         x_backward = defaultdict(dict)
+        # See forward_predict for why detections are cached per call
+        detections = {}
         for n in range(int((max(track[-1].timestamp for track in tracks) -
                             start_time).total_seconds()),
                        int((min(track[0].timestamp for track in tracks) -
                             start_time).total_seconds()),
                        -1):
             poss_tracks = []
-            poss_detections = set()
+            poss_detections = OrderedSet()
             for track in tracks:
                 timestamp = start_time + timedelta(seconds=n)
                 if timestamp < track[0].timestamp <= (timestamp + self.search_window):
                     poss_tracks.append(track)
                 if (timestamp - timedelta(seconds=1)) < track[-1].timestamp <= timestamp:
-                    poss_detections.add(self._extract_detection(track, backward=True))
+                    if track not in detections:
+                        detections[track] = self._extract_detection(track, backward=True)
+                    poss_detections.add(detections[track])
                 if not poss_detections:
                     continue
             for track in poss_tracks:
@@ -178,8 +187,8 @@ class TrackStitcher(Base):
         by the forward_predict and backward_predict functions.
         """
         x = self._make_prediction(tracks, start_time)
-        i_track_ids = set(x.keys())
-        j_track_ids = {id_ for combo in x.values() for id_ in combo if id_ is not None}
+        i_track_ids = OrderedSet(x.keys())
+        j_track_ids = OrderedSet(id_ for combo in x.values() for id_ in combo if id_ is not None)
         j_track_ids |= i_track_ids  # Space for missed hypotheses
 
         matrix_val = np.full((len(i_track_ids), len(j_track_ids)), np.inf)
@@ -239,7 +248,7 @@ class TrackStitcher(Base):
                 i += 1
                 continue
 
-        tracks = set(tracks)
+        tracks = OrderedSet(tracks)
         stitched_track_map = dict()
         for ids in combo:
             x = []

@@ -153,3 +153,21 @@ def test_simple_composite(num_initiators):
 
     # Test len
     assert len(initiator) == num_initiators
+
+
+def test_composite_passes_kwargs():
+    from contextlib import ExitStack
+    from unittest import mock
+    timestamp = datetime(2026, 1, 1)
+    initiator, measurements = initiators_measurement(4, timestamp)
+    random_state = np.random.RandomState(1)
+    with ExitStack() as stack:
+        initiates = [
+            stack.enter_context(mock.patch.object(
+                sub_initiator, 'initiate', wraps=sub_initiator.initiate))
+            for sub_initiator in initiator.sub_initiators]
+        initiator.initiate(measurements, timestamp, random_state=random_state)
+    # e.g. so random state reaches the particle sub-initiator
+    for initiate in initiates:
+        initiate.assert_called_once()
+        assert initiate.call_args.kwargs.get('random_state') is random_state

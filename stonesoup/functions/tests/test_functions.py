@@ -7,6 +7,7 @@ from scipy.linalg import LinAlgError, cholesky
 from scipy.stats import multivariate_normal
 import warnings
 
+from ...types.angle import Bearing, Elevation
 from ...types.array import CovarianceMatrix, Matrix, StateVector, StateVectors
 from ...types.state import GaussianState, State
 from ...types.detection import Detection
@@ -29,7 +30,9 @@ from .. import (
     rotx,
     roty,
     rotz,
+    sigma2gauss,
     sphere2cart,
+    _points_diff,
     stochastic_cubature_rule_points,
     batch_multivariate_normal_logpdf
 )
@@ -216,6 +219,18 @@ def test_elevation():
         assert rad_out[ind] == approx(mod_elevation(val))
 
 
+def test_points_diff_elevation():
+    points = StateVectors([[Elevation(deg2rad(80.)), Elevation(deg2rad(-80.))],
+                           [Bearing(deg2rad(170.)), Bearing(deg2rad(-170.))]])
+    mean = StateVector([[Elevation(deg2rad(-80.))], [Bearing(deg2rad(-170.))]])
+
+    diff = _points_diff(points, mean)
+
+    # Elevation difference must not be folded into [-pi/2, pi/2]
+    assert diff[0] == approx(deg2rad([160., 0.]))
+    assert diff[1] == approx(deg2rad([-20., 0.]))
+
+
 @pytest.mark.parametrize(
     "mean",
     [
@@ -244,6 +259,23 @@ def test_gauss2sigma_bad_covar(gauss2x):
 
     with pytest.warns(UserWarning, match="Matrix is not positive definite"):
         gauss2x(state)
+
+
+@pytest.mark.parametrize("gauss2x", [(gauss2sigma), (gauss2cubature)])
+def test_gauss2x_bad_covar_recovered(gauss2x):
+    # Correlated covariance, made slightly indefinite to force the fallback square root
+    covar = np.array([[2., 1., 1.], [1., 1., 0.], [1., 0., 1.]]) - 1e-9*np.identity(3)
+    state = GaussianState([[1.], [-2.], [3.]], covar)
+
+    with pytest.warns(UserWarning, match="Matrix is not positive definite"):
+        points = gauss2x(state)
+
+    if gauss2x is gauss2sigma:
+        sigma_points_states, mean_weights, covar_weights = points
+        _, out_covar = sigma2gauss(sigma_points_states.state_vector, mean_weights, covar_weights)
+    else:
+        _, out_covar = cubature2gauss(points)
+    assert np.allclose(out_covar, covar, atol=1e-6)
 
 
 @pytest.mark.parametrize(
@@ -437,6 +469,55 @@ def test_cubature_transform(mean, covar, alp):
     assert np.allclose(outcovar, instate.covar)
     assert np.allclose(mean, instate.state_vector)
     assert np.allclose(covar, instate.covar)
+    assert np.allclose(cross_covar, instate.covar)
+
+
+@pytest.mark.parametrize("alpha", [1.0, 0.7, 2.0])
+def test_cubature_transform_small_covar_large_mean(alpha):
+    # Spread of the cubature points is tiny relative to the mean, which loses all precision
+    # if the covariance is calculated from raw second moments
+    instate = GaussianState(
+        StateVector([1e5, -2e5, 3e5]),
+        CovarianceMatrix([[1e-6, 2e-7, 0], [2e-7, 2e-6, -1e-7], [0, -1e-7, 3e-6]]))
+
+    cub_pts = gauss2cubature(instate, alpha=alpha)
+    outsv, outcovar = cubature2gauss(cub_pts, alpha=alpha)
+    assert np.allclose(outsv, instate.state_vector, rtol=0, atol=1e-9)
+    assert np.allclose(outcovar, instate.covar, rtol=1e-6, atol=1e-12)
+
+    mean, covar, cross_covar, _ = cubature_transform(
+        instate, lambda state: state.state_vector, alpha=alpha)
+    assert np.allclose(mean, instate.state_vector, rtol=0, atol=1e-9)
+    assert np.allclose(covar, instate.covar, rtol=1e-6, atol=1e-12)
+    assert np.allclose(cross_covar, instate.covar, rtol=1e-6, atol=1e-12)
+
+
+def test_cubature_transform_points_noise():
+    instate = GaussianState(StateVector([1., -2.]), CovarianceMatrix([[1., 0.1], [0.1, 2.]]))
+    points_noise = np.array([[0.1, 0.2, 0.3, 0.4], [-0.5, -0.6, -0.7, -0.8]])
+
+    def add_noise(state, noise):
+        return state.state_vector + noise
+
+    _, _, _, cubature_points_t = cubature_transform(
+        instate, add_noise, points_noise=points_noise)
+    assert np.allclose(cubature_points_t, gauss2cubature(instate) + points_noise)
+
+
+def test_cubature_transform_angle_wrap():
+    # Transformed bearing straddles the +/-pi wrap, so differences from the mean must be wrapped
+    instate = GaussianState(StateVector([np.pi - 1e-3, 5.]),
+                            CovarianceMatrix([[1e-4, 1e-5], [1e-5, 1.]]))
+
+    def to_bearing(state):
+        return StateVectors([[Bearing(x) for x in state.state_vector[0, :]],
+                             state.state_vector[1, :]])
+
+    mean, covar, cross_covar, cubature_points = cubature_transform(instate, to_bearing)
+    assert any(point[0, 0] < 0 for point in cubature_points)  # Some points have wrapped
+    assert float(mean[0, 0]) == approx(np.pi - 1e-3)
+    assert np.allclose(covar, instate.covar)
+    assert np.allclose(cross_covar, instate.covar)
 
 
 @pytest.mark.parametrize(
@@ -505,3 +586,15 @@ def test_batch_multivariate_normal_logpdf():
         scipy_logpdf_results.append(logpdf)
 
     assert np.allclose(batch_logpdf_results, np.array(scipy_logpdf_results), atol=1e-8)
+
+
+@pytest.mark.parametrize('order', [1, 3, 5])
+def test_stochastic_cubature_rule_points_random_state(order):
+    from ...tests.seeding import assert_global_random_state_unchanged
+    with assert_global_random_state_unchanged():
+        points, weights = stochastic_cubature_rule_points(
+            3, order, random_state=np.random.default_rng(1))
+        points2, weights2 = stochastic_cubature_rule_points(
+            3, order, random_state=np.random.default_rng(1))
+    assert np.array_equal(points, points2)
+    assert np.array_equal(weights, weights2)

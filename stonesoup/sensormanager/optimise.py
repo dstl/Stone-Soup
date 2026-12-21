@@ -6,12 +6,13 @@ from scipy.optimize import brute, basinhopping, fmin
 
 from . import BruteForceSensorManager
 from ..base import Property
+from ..random import RandomMixIn
 
 
 class _OptimizeSensorManager(BruteForceSensorManager):
 
     @abstractmethod
-    def _optimiser(self, optimise_func, all_action_generators):
+    def _optimiser(self, optimise_func, all_action_generators, **kwargs):
         raise NotImplementedError
 
     def choose_actions(self, tracks, timestamp, nchoose=1, return_reward=False, **kwargs):
@@ -24,22 +25,24 @@ class _OptimizeSensorManager(BruteForceSensorManager):
             all_action_generators[sensor] = action_generators
 
         def config_from_x(x):
+            # One value in x for each action generator (of each sensor), in order
             config = defaultdict(list)
-            for i, (sensor, generators) in enumerate(all_action_generators.items()):
+            values = iter(x)
+            for sensor, generators in all_action_generators.items():
                 for generator in generators:
-                    action = generator.action_from_value(x[i])
+                    action = generator.action_from_value(next(values))
                     if action is not None:
                         config[sensor].append(action)
             return config
 
         def optimise_func(x):
             config = config_from_x(x)
-            return -self.reward_function(config, tracks, timestamp)
+            return -self.reward_function(config, tracks, timestamp, **kwargs)
 
-        best_x = self._optimiser(optimise_func, all_action_generators)
+        best_x = self._optimiser(optimise_func, all_action_generators, **kwargs)
         config = config_from_x(best_x)
         if return_reward:
-            reward = self.reward_function(config, tracks, timestamp)
+            reward = self.reward_function(config, tracks, timestamp, **kwargs)
             return [config], reward
         else:
             return [config]
@@ -84,7 +87,7 @@ class OptimizeBruteSensorManager(_OptimizeSensorManager):
                           doc="Set to True to print convergence messages from the finish "
                               "callable.")
 
-    def _optimiser(self, optimise_func, all_action_generators):
+    def _optimiser(self, optimise_func, all_action_generators, **kwargs):
         ranges = [
             (float(gen.min), float(gen.max))
             for gens in all_action_generators.values()
@@ -127,7 +130,7 @@ class OptimizeBruteSensorManager(_OptimizeSensorManager):
             return self.full_output
 
 
-class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
+class OptimizeBasinHoppingSensorManager(RandomMixIn, _OptimizeSensorManager):
     """
     A sensor manager built around the SciPy :meth:`optimize.basinhopping` method.
     The sensor manager
@@ -162,11 +165,49 @@ class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
                                       'remains the same '
                                       'for this number of iterations.')
 
-    def _optimiser(self, optimise_func, all_action_generators):
+    def choose_actions(self, tracks, timestamp, nchoose=1, return_reward=False, random_state=None,
+                       **kwargs):
+        """Returns a chosen [list of] action(s) from the action set for each sensor.
+        Chosen action(s) is selected by finding the configuration of sensors: actions which returns
+        the maximum reward, as calculated by a reward function.
+
+        Parameters
+        ----------
+        tracks: set of :class:`~Track`
+            Set of tracks at given time. Used in reward function.
+        timestamp: :class:`datetime.datetime`
+            Time at which the actions are carried out until
+        nchoose : int
+            Number of actions from the set to choose (default is 1). Only 1 is supported.
+        return_reward: bool
+            Whether to return the reward for chosen actions (default is False)
+            When True, returns a tuple of 1d arrays: (dictionaries of chosen actions, rewards)
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used for basin hopping, and passed to the reward function (overriding
+            its seed). Default `None`, where the sensor manager's own random state is used (see
+            :mod:`stonesoup.random`).
+        **kwargs : various, optional
+            Passed to the reward function (see :mod:`stonesoup.random`).
+
+        Returns
+        -------
+        : list(dict) or (list(dict), :class:`numpy.ndarray`)
+            The pairs of :class:`~.Sensor`: [:class:`~.Action`] selected and the array contains
+            the corresponding reward.
+        """
+        _, random_kwargs = self._get_random_kwargs(random_state)
+        return super().choose_actions(
+            tracks, timestamp, nchoose, return_reward, **kwargs, **random_kwargs)
+
+    def _optimiser(self, optimise_func, all_action_generators, random_state=None,
+                   default_random_state=None, **kwargs):
         initial_values = [
             float(gen.initial_value)
             for gens in all_action_generators.values()
             for gen in gens]
+        rng = self._get_random_state(random_state, default_random_state)
+        # SciPy's `rng` only accepts a Generator; legacy `seed` a RandomState
+        rng_kwargs = {'rng': rng} if isinstance(rng, np.random.Generator) else {'seed': rng}
         result = basinhopping(func=optimise_func,
                               x0=initial_values,
                               niter=self.n_iter,  # was 50
@@ -174,5 +215,6 @@ class OptimizeBasinHoppingSensorManager(_OptimizeSensorManager):
                               stepsize=self.stepsize,  # was 1
                               interval=self.interval,
                               disp=self.disp,
-                              niter_success=self.niter_success)
+                              niter_success=self.niter_success,
+                              **rng_kwargs)
         return np.atleast_1d(result.x)

@@ -22,6 +22,7 @@ from ..types.detection import Detection
 from ..types.groundtruth import GroundTruthPath, GroundTruthState
 from ..types.state import GaussianState
 from ..types.track import Track
+from ..types.orderedset import OrderedSet
 from .base import DetectionReader, GroundTruthReader, Reader
 from .file import TextFileReader
 
@@ -127,14 +128,14 @@ class _DictGroundTruthReader(GroundTruthReader, _DictReader):
         """
 
         groundtruth_dict = {}
-        updated_paths = set()
+        updated_paths = OrderedSet()
         previous_time = None
         for row in self.dict_reader:
 
             time = self._get_time(row)
             if previous_time is not None and previous_time != time:
                 yield previous_time, updated_paths
-                updated_paths = set()
+                updated_paths = OrderedSet()
             previous_time = time
 
             state = GroundTruthState(
@@ -192,14 +193,14 @@ class _DictDetectionReader(DetectionReader, _DictReader):
         detections, and groups them by unique timestamps. It yields the detections at each unique
         timestamp.
         """
-        detections = set()
+        detections = OrderedSet()
         previous_time = None
         for row in self.dict_reader:
 
             time = self._get_time(row)
             if previous_time is not None and previous_time != time:
                 yield previous_time, detections  # noqa: DOC402
-                detections = set()
+                detections = OrderedSet()
             previous_time = time
 
             detections.add(Detection(
@@ -256,14 +257,14 @@ class _DictTrackReader(TrackReader, _DictReader):
     def tracks_gen(self) -> Iterator[tuple[datetime, set[Track]]]:
 
         track_dict = {}
-        updated_tracks = set()
+        updated_tracks = OrderedSet()
         previous_time = None
         for row in self.dict_reader:
 
             time = self._get_time(row)
             if previous_time is not None and previous_time != time:
                 yield previous_time, updated_tracks
-                updated_tracks = set()
+                updated_tracks = OrderedSet()
             previous_time = time
 
             state_vector = np.array([[row[col_name]] for col_name in self.state_vector_fields],

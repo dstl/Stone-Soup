@@ -1,4 +1,6 @@
+from copy import copy
 from functools import partial
+
 
 import numpy as np
 import scipy.linalg as la
@@ -7,6 +9,7 @@ from ..types.array import CovarianceMatrix, StateVector
 from .base import Predictor
 from ._utils import predict_lru_cache
 from ..base import Property
+from ..random import RandomMixIn
 from ..types.prediction import Prediction, SqrtGaussianStatePrediction
 from ..models.base import LinearModel
 from ..models.transition import TransitionModel
@@ -551,7 +554,7 @@ class CubatureKalmanPredictor(KalmanPredictor):
                                      transition_model=self.transition_model, prior=prior)
 
 
-class StochasticIntegrationPredictor(KalmanPredictor):
+class StochasticIntegrationPredictor(RandomMixIn, KalmanPredictor):
     """Stochastic Integration Kalman Filter class
 
     The state prediction of nonlinear models is accomplished by the stochastic
@@ -578,7 +581,8 @@ class StochasticIntegrationPredictor(KalmanPredictor):
     _transition_and_control_function = UnscentedKalmanPredictor._transition_and_control_function
 
     @predict_lru_cache()
-    def predict(self, prior, timestamp=None, control_input=None, **kwargs):
+    def predict(self, prior, timestamp=None, control_input=None, random_state=None,
+                default_random_state=None, **kwargs):
         r"""The stochastic integration version of the predict step
 
         Parameters
@@ -589,6 +593,12 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             Time to transit to (:math:`k`)
         control_input: :class:`~.State`
             Control input vector, :math:`\mathbf{u}_k`
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used for stochastic integration. Default `None`, where the predictor's own
+            random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the predictor is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
         **kwargs : various, optional
             These are passed to :meth:`~.TransitionModel.covar`
 
@@ -599,6 +609,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             state covariance :math:`P_{k|k-1}`
         """
 
+        rng = self._get_random_state(random_state, default_random_state)
         nx = np.size(prior.mean, 0)
         Sp = np.linalg.cholesky(prior.covar)
         Ix = np.zeros((nx, 1))
@@ -629,7 +640,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     prior.mean,
                                                     transition_and_control_function,
-                                                    prior)
+                                                    prior, rng)
             # Stochastic integration rule for predictive state mean and
             # covariance matrix
             SumRx = np.average(fpoints, axis=1, weights=w)
@@ -651,7 +662,7 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sp,
                                                     prior.mean,
                                                     transition_and_control_function,
-                                                    prior)
+                                                    prior, rng)
 
             # -- stochastic integration rule for predictive state mean and covariance
             #    matrix
@@ -683,3 +694,68 @@ class StochasticIntegrationPredictor(KalmanPredictor):
             transition_model=self.transition_model,
             prior=prior,
         )
+
+
+class IteratedKalmanPredictor(ExtendedKalmanPredictor):
+    r"""The simplest version of an iterated predictor. This recalculates the transition matrix at a
+    fixed (user-specified) number of equally-spaced intermediate points in between the prior and
+    the prediction. The hope/expectation is that that will produce a more accurate linearization of
+    the gradient of the function at that point, though that is not guaranteed and no checks on the
+    suitability of the solution are made. There are no convergence criteria, and no checks for
+    incremental improvement through the iteration are undertaken.
+
+    The transition matrix is calculated as the product of the intermediate steps,
+
+    .. math::
+
+        J(f)|_{k|k-1} = \prod_{i=0}^{n-1} J(f)|_{k-1 + i/n}
+
+    The default number of steps is 1, which reduces this to the standard extended Kalman predictor.
+    The option to include the end point in the iteration is provided. This allows the user to
+    specify whether the transition matrix is additionally calculated at the predicted state; the
+    default is to conclude the iteration at the last intermediate point.
+    """
+    nsteps: int = Property(default=1, doc="number of iterations")
+
+    include_end_point: bool = Property(default=False,
+                                       doc="whether to include the end point in the iteration, "
+                                       "false by default")
+
+    def _transition_matrix(self, prior, linearisation_point=None, time_interval=None, **kwargs):
+        r"""Returns the transition matrix as a product of Jacobians calculated at each
+        intermediate point.
+
+        Parameters
+        ----------
+        prior : :class:`~.State`
+            :math:`\mathbf{x}_{k-1}`
+        linearisation_point : :class:`~State`, optional
+            Initial state, first linearisation point. If default (`None`) prior will be used.
+        **kwargs : various, optional
+            These are passed to :meth:`~.TransitionModel.matrix` or
+            :meth:`~.TransitionModel.jacobian`
+
+        Returns
+        -------
+        : :class:`numpy.ndarray`
+            The output transition matrix is the product of the matrices calculated at each
+            intermediate point
+        """
+
+        if linearisation_point is None:
+            linearisation_point = prior
+        y = copy(linearisation_point)
+
+        transition_matrix = np.eye(self.transition_model.ndim_state)
+
+        for i in range(self.nsteps):
+            J1 = self.transition_model.jacobian(y, time_interval=time_interval/float(self.nsteps))
+            y.state_vector = \
+                self.transition_model.function(y, time_interval=time_interval/float(self.nsteps))
+            transition_matrix = J1 @ transition_matrix
+
+        if self.include_end_point:
+            J1 = self.transition_model.jacobian(y, time_interval=time_interval/float(self.nsteps))
+            transition_matrix = J1 @ transition_matrix
+
+        return transition_matrix

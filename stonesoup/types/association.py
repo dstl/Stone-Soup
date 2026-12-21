@@ -1,4 +1,5 @@
 import datetime
+from collections.abc import Set as AbstractSet
 from itertools import combinations
 from typing import Union
 
@@ -202,7 +203,7 @@ class AssociationSet(Type):
             A set of associations containing every member of objects.
         """
         # Ensure objects is iterable
-        if not isinstance(objects, list) and not isinstance(objects, set):
+        if not isinstance(objects, (list, AbstractSet)):
             objects = {objects}
 
         return AssociationSet({association

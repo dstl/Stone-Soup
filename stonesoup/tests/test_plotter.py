@@ -13,11 +13,13 @@ from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionM
 from stonesoup.platform.base import Obstacle
 from stonesoup.platform.shape import Shape
 from stonesoup.plotter import Plotter, Dimension, AnimatedPlotterly, AnimationPlotter, Plotterly, \
-    PolarPlotterly, AnimatedPolarPlotterly, merge_dicts
+    PolarPlotterly, AnimatedPolarPlotterly, MetricPlotter, merge_dicts
 from stonesoup.predictor.kalman import KalmanPredictor
 from stonesoup.sensor.radar.radar import RadarElevationBearingRange
 from stonesoup.types.detection import TrueDetection, Clutter
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
+from stonesoup.types.metric import SingleTimeMetric, TimeRangeMetric
+from stonesoup.types.orderedset import OrderedSet
 from stonesoup.types.state import GaussianState, State, StateVector
 from stonesoup.types.track import Track
 from stonesoup.updater.kalman import KalmanUpdater
@@ -309,6 +311,44 @@ def test_plotterly_1d():
     assert np.any(~np.isnan(err_array))
 
 
+def test_plotter_1d():
+    plotter1d = Plotter(dimension=Dimension.ONE)
+    assert plotter1d.ax.get_xlabel() == "Time"
+
+    # check that ground truth is plotted against time
+    truth_line = plotter1d.plot_ground_truths(truth, [0])[0]
+    assert list(truth_line.get_xdata()) == [state.timestamp for state in truth]
+    assert np.allclose(truth_line.get_ydata(),
+                       [float(state.state_vector[0]) for state in truth])
+
+    plotter1d.plot_measurements(all_measurements, [0])
+    assert {'Measurements\n(Detections)', 'Measurements\n(Clutter)'} \
+        <= set(plotter1d.legend_dict.keys())
+
+    track_line = plotter1d.plot_tracks(track, [0])[0]
+    assert list(track_line.get_xdata()) == [state.timestamp for state in track]
+    assert np.allclose(track_line.get_ydata(), [float(state.mean[0]) for state in track])
+
+    # check that particle=True plots particles
+    plotter1d.plot_tracks(track, [0], particle=True)
+    assert "Particles" in plotter1d.legend_dict
+
+    # check that uncertainty=True plots vertical error bars every err_freq states
+    artists = plotter1d.plot_tracks(track, [0], uncertainty=True, err_freq=2)
+    assert "Uncertainty" in plotter1d.legend_dict
+    error_bars = plotter1d.legend_dict["Uncertainty"].lines[2][0]
+    segments = error_bars.get_segments()
+    assert len(segments) == len(list(track)[::2])
+    for segment, state in zip(segments, list(track)[::2]):
+        assert np.isclose(segment[1, 1] - segment[0, 1], 2 * np.sqrt(state.covar[0, 0]))
+    assert error_bars in artists
+
+    with pytest.raises(NotImplementedError):
+        plotter1d.plot_sensors(sensor2d)
+    with pytest.raises(NotImplementedError):
+        plotter1d.plot_obstacles(obstacle_list)
+
+
 def test_plotterly_2d():
     plotter2d = Plotterly()
     plotter2d.plot_ground_truths(truth, [0, 2])
@@ -411,7 +451,8 @@ def test_show_plot(labels):
 @pytest.mark.parametrize(
     "_measurements",
     [true_measurements, clutter_measurements, all_measurements,
-     all_measurements[0]  # Tests a single measurement outside of a Collection should still run
+     all_measurements[0],  # Tests a single measurement outside of a Collection should still run
+     [OrderedSet(measurements) for measurements in all_measurements],  # E.g. from sensors
      ])
 def test_plotters_plot_measurements_2d(plotter_class, _measurements):
     plotter = plotter_class()
@@ -667,3 +708,60 @@ def test_obstacles(plotters, obstacles):
         plotters.plot_measurements(all_measurements, [0, 1])
         plotters.plot_tracks(track, [0, 1])
         plotters.plot_obstacles(obstacles)
+
+
+def test_plotter_show(monkeypatch):
+    """Plotter.show should forward to matplotlib.pyplot.show (#739)."""
+    called = {}
+
+    def fake_show(*args, **kwargs):
+        called['args'] = args
+        called['kwargs'] = kwargs
+        return 'shown'
+
+    monkeypatch.setattr('stonesoup.plotter.plt.show', fake_show)
+    plotter = Plotter()
+    assert plotter.show(block=False) == 'shown'
+    assert called['kwargs'] == {'block': False}
+
+
+def test_plotterly_show(monkeypatch):
+    """Plotterly.show should forward to the underlying figure.show (#739)."""
+    called = {}
+
+    plotter = Plotterly()
+
+    def fake_show(*args, **kwargs):
+        called['args'] = args
+        called['kwargs'] = kwargs
+        return 'shown'
+
+    monkeypatch.setattr(plotter.fig, 'show', fake_show)
+    assert plotter.show(renderer='json') == 'shown'
+    assert called['kwargs'] == {'renderer': 'json'}
+
+
+@pytest.fixture
+def metrics():
+    return {
+        generator_name: {'Metric': TimeRangeMetric(
+            title='Metric', generator=None,
+            value=[SingleTimeMetric(title='Metric', value=n*k, timestamp=timestamp, generator=None)
+                   for k, timestamp in enumerate(timesteps)])}
+        for n, generator_name in enumerate(('A', 'B', 'C'))}
+
+
+@pytest.mark.parametrize("linestyle, expected", [
+    (None, ['-', '-', '-']),  # default
+    (':', [':', ':', ':']),
+    ((0, (5, 5)), ['--', '--', '--']),  # tuple dash pattern (reported by matplotlib as '--')
+    (['-', '--', ':'], ['-', '--', ':']),
+])
+def test_metric_plotter_linestyle(metrics, linestyle, expected):
+    kwargs = {} if linestyle is None else {'linestyle': linestyle}
+    plotter = MetricPlotter()
+    plotter.plot_metrics(metrics, color=['red', 'green', 'blue'], **kwargs)
+    axis = plotter.axes[0]
+    assert [line.get_linestyle() for line in axis.lines] == expected
+    assert [line.get_linestyle() for line in axis.get_legend().get_lines()] == expected
+    assert [line.get_color() for line in axis.lines] == ['red', 'green', 'blue']

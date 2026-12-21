@@ -44,8 +44,6 @@
 # imports are required:
 
 import numpy as np
-import random
-from ordered_set import OrderedSet
 from datetime import datetime, timedelta
 
 start_time = datetime.now().replace(microsecond=0)
@@ -53,6 +51,7 @@ start_time = datetime.now().replace(microsecond=0)
 from stonesoup.models.transition.linear import CombinedLinearGaussianTransitionModel, \
     ConstantVelocity
 from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
+from stonesoup.types.orderedset import OrderedSet
 
 # %%
 # Generate ground truths
@@ -65,10 +64,9 @@ from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
 # ``time_max``.
 #
 # We can fix our random number generator to probe a particular example repeatedly. This
-# can be undone by commenting out the first two lines in the next cell.
+# can be undone by commenting out the first line in the next cell.
 
 np.random.seed(1990)
-random.seed(1990)
 
 # Generate transition model
 transition_model = CombinedLinearGaussianTransitionModel([ConstantVelocity(0.005),
@@ -319,7 +317,7 @@ data_associator = GNNWith2DAssignment(hypothesiser)
 #
 # Each sensor manager is run in the same way as in the previous tutorials.
 
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 from collections import defaultdict
 import time
 import copy

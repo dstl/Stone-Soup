@@ -2,17 +2,19 @@ import copy
 import numpy as np
 from collections.abc import Callable, Sequence
 
-from scipy.stats import multivariate_normal, uniform
+from scipy.stats import multivariate_normal, norm, uniform
 
 from .base import Regulariser
 from ..base import Property
 from ..functions import cholesky_eps
 from ..models.transition import TransitionModel
 from ..predictor.particle import MultiModelPredictor
+from ..random import RandomMixIn
+from ..types.orderedset import OrderedSet
 from ..types.state import ParticleState
 
 
-class MCMCRegulariser(Regulariser):
+class MCMCRegulariser(RandomMixIn, Regulariser):
     """Markov chain Monte-Carlo (MCMC) move steps, or regularisation steps, can be implemented in
     particle filters to prevent sample impoverishment that results from resampling.
     One way of avoiding this is to only perform resampling when deemed necessary by some measure
@@ -60,7 +62,8 @@ class MCMCRegulariser(Regulariser):
         else:
             return prior
 
-    def regularise(self, prior, posterior, **kwargs):
+    def regularise(self, prior, posterior, random_state=None, default_random_state=None,
+                   **kwargs):
         """Regularise the particles
 
         Parameters
@@ -69,6 +72,12 @@ class MCMCRegulariser(Regulariser):
             prior particle distribution.
         posterior : :class:`~.ParticleState` type
             posterior particle distribution.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used for the particle moves and acceptance step. Default `None`, where
+            the regulariser's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the regulariser is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -84,9 +93,10 @@ class MCMCRegulariser(Regulariser):
 
         hypotheses = posterior.hypothesis if isinstance(posterior.hypothesis, Sequence) \
             else [posterior.hypothesis]
-        detections = {hypothesis.measurement for hypothesis in hypotheses if hypothesis}
+        detections = OrderedSet(hypothesis.measurement for hypothesis in hypotheses if hypothesis)
 
         if detections:
+            random_state = self._get_random_state(random_state, default_random_state)
             ndim = prior.state_vector.shape[0]
             nparticles = len(posterior)
 
@@ -98,8 +108,9 @@ class MCMCRegulariser(Regulariser):
 
             # move particles
             moved_particles = copy.copy(posterior)
+            noise = norm.rvs(size=(ndim, nparticles), random_state=random_state)
             moved_particles.state_vector = moved_particles.state_vector + \
-                hopt * cholesky_eps(covar_est) @ np.random.randn(ndim, nparticles)
+                hopt * cholesky_eps(covar_est, lower=True) @ noise
 
             # Apply constraints if defined
             if self.constraint_func is not None:
@@ -134,7 +145,7 @@ class MCMCRegulariser(Regulariser):
 
             # All 'jittered' particles that are above the alpha threshold are kept, the rest are
             # rejected and the original posterior used
-            selector = uniform.rvs(size=nparticles)
+            selector = uniform.rvs(size=nparticles, random_state=random_state)
             index = alpha > selector
 
             posterior = copy.copy(posterior)

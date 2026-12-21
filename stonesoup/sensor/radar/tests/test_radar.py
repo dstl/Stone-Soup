@@ -951,6 +951,8 @@ def test_clutter_model(radar, clutter_params):
     random_state = np.random.RandomState(seed=seed)
 
     model_test = ClutterModel(clutter_rate=clutter_rate,
+                              ndim_state=radar.ndim_state,
+                              mapping=radar.position_mapping,
                               distribution=random_state.uniform,
                               dist_params=clutter_params,
                               seed=random_state)
@@ -1204,3 +1206,184 @@ def test_is_visible_sensors(sensor, params):
 
             # Check no obstacles returns correct response
             assert not np.any(vis_sensor_no_obs.in_obstacle(state))
+
+
+@pytest.mark.parametrize('max_range', [np.inf, 50])
+def test_is_visible_multiple_moving_obstacles(max_range):
+    # When several obstacles move in the same time step, each one's vertices
+    # must be updated before checking visibility (previously a shared cache
+    # meant only the first obstacle to be checked was updated, so the others
+    # kept their old outlines)
+    shape = Shape(shape_data=np.array([[-1, 1, 1, -1], [-1, -1, 1, 1]]))
+    timestamp = datetime.datetime(2026, 1, 1)
+    obstacle_a = Obstacle(states=State(StateVector([[20], [20]]), timestamp=timestamp),
+                          position_mapping=(0, 1), shape=shape)
+    obstacle_b = Obstacle(states=State(StateVector([[-20], [-20]]), timestamp=timestamp),
+                          position_mapping=(0, 1), shape=shape)
+    sensor = RadarBearingRange(ndim_state=2,
+                               position_mapping=(0, 1),
+                               noise_covar=np.diag([np.radians(1)**2, 1]),
+                               position=StateVector([[0], [0]]),
+                               obstacles=[obstacle_a, obstacle_b],
+                               moving_obstacle_flag=True,
+                               max_range=max_range)
+    target = StateVector([[5], [0]])
+    assert sensor.is_visible(target)
+
+    # Both obstacles move; obstacle B now sits between the sensor and target
+    timestamp += datetime.timedelta(seconds=1)
+    obstacle_a.states.append(State(StateVector([[30], [30]]), timestamp=timestamp))
+    obstacle_b.states.append(State(StateVector([[2.5], [0]]), timestamp=timestamp))
+    assert not sensor.is_visible(target)
+    assert sensor.is_visible(StateVector([[-5], [0]]))
+
+
+@pytest.mark.parametrize('n_distant_obstacles', [0, 150])  # ray cast and STR tree
+@pytest.mark.parametrize('max_range', [np.inf, 50])
+def test_obstacles_updated_after_init(max_range, n_distant_obstacles):
+    # Obstacles replaced or modified after the sensor is created must be
+    # considered in visibility and in obstacle checks
+    shape = Shape(shape_data=np.array([[-1, 1, 1, -1], [-1, -1, 1, 1]]))
+    distant_obstacles = {Obstacle(states=State(StateVector([[-100 - 3*n], [100]])),
+                                  position_mapping=(0, 1), shape=shape)
+                         for n in range(n_distant_obstacles)}
+    blocking_obstacle = Obstacle(states=State(StateVector([[2.5], [0]])),
+                                 position_mapping=(0, 1), shape=shape)
+    sensor = RadarBearingRange(ndim_state=2,
+                               position_mapping=(0, 1),
+                               noise_covar=np.diag([np.radians(1)**2, 1]),
+                               position=StateVector([[0], [0]]),
+                               obstacles=set(distant_obstacles),
+                               max_range=max_range)
+    target = StateVector([[5], [0]])
+    in_obstacle_state = StateVector([[2.5], [0]])
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Replacing the obstacles
+    sensor.obstacles = distant_obstacles | {blocking_obstacle}
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    sensor.obstacles = set(distant_obstacles)
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Adding and removing obstacles by reassignment
+    sensor.obstacles = sensor.obstacles | {blocking_obstacle}
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    sensor.obstacles = sensor.obstacles - {blocking_obstacle}
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+    # Modifying the set in place is picked up once it is reassigned
+    sensor.obstacles.add(blocking_obstacle)
+    sensor.obstacles = sensor.obstacles
+    assert not sensor.is_visible(target)
+    assert sensor.in_obstacle(in_obstacle_state)
+
+    # Removing all obstacles
+    sensor.obstacles = None
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(in_obstacle_state)
+
+
+@pytest.mark.parametrize('n_obstacles', [10, 150])  # ray cast and STR tree
+def test_obstacle_cache_not_rebuilt_when_obstacles_unchanged(n_obstacles):
+    # The cached obstacle data should be reused, rather than rebuilt, when
+    # the obstacles have not changed since the cache was last built
+    shape = Shape(shape_data=np.array([[-1, 1, 1, -1], [-1, -1, 1, 1]]))
+    obstacles = {Obstacle(states=State(StateVector([[-100 - 3*n], [100]])),
+                          position_mapping=(0, 1), shape=shape)
+                 for n in range(n_obstacles)}
+    sensor = RadarBearingRange(ndim_state=2,
+                               position_mapping=(0, 1),
+                               noise_covar=np.diag([np.radians(1)**2, 1]),
+                               position=StateVector([[0], [0]]),
+                               obstacles=obstacles)
+    target = StateVector([[5], [0]])
+    assert sensor.is_visible(target)
+
+    all_verts = sensor._all_verts
+    all_rel_edges = sensor._all_rel_edges
+    obstacle_tree = sensor._cached_obstacle_tree
+    if n_obstacles > 100:
+        assert obstacle_tree is not None
+
+    def assert_cache_reused():
+        assert sensor._all_verts is all_verts
+        assert sensor._all_rel_edges is all_rel_edges
+        assert sensor._cached_obstacle_tree is obstacle_tree
+
+    # Repeated calls with unchanged obstacles reuse the cache
+    sensor._update_obstacle_cache()
+    assert_cache_reused()
+    assert sensor.is_visible(target)
+    assert not sensor.in_obstacle(target)
+    assert_cache_reused()
+
+    # Assigning new obstacles does rebuild the cache
+    sensor.obstacles = obstacles
+    assert sensor.is_visible(target)
+    assert sensor._all_verts is not all_verts and sensor._all_verts == all_verts
+    assert sensor._all_rel_edges is not all_rel_edges and sensor._all_rel_edges == all_rel_edges
+
+
+def test_aesaradar_seeding():
+    from ....tests.seeding import check_seeding
+    # Target at range where detection probability is ~0.5, so detection is random
+    target = GroundTruthState([75e3, 10e3, 20e3], timestamp=datetime.datetime(2026, 1, 1))
+
+    def factory(seed):
+        return AESARadar(
+            antenna_gain=30, position=StateVector([0.0] * 3), orientation=StateVector([0.0] * 3),
+            frequency=100e6, number_pulses=5, duty_cycle=0.1, band_width=30e6,
+            beam_width=np.deg2rad(10), probability_false_alarm=1e-6, rcs=10, receiver_noise=3,
+            swerling_on=True, beam_shape=Beam2DGaussian(peak_power=50e3),
+            beam_transition_model=StationaryBeam(centre=[np.deg2rad(15), np.deg2rad(20)]),
+            measurement_model=LinearGaussian(
+                noise_covar=np.diag([1, 1, 1]), mapping=[0, 1, 2], ndim_state=3),
+            seed=seed)
+
+    def call(radar, random_state):
+        # Measurement model unseeded, so its noise must be driven by the radar's random state
+        return [[detection.state_vector
+                 for detection in radar.measure({target}, random_state=random_state)]
+                for _ in range(20)]
+
+    check_seeding(factory, call)
+
+
+def test_aesaradar_seeded_measurement_model():
+    from ....tests.seeding import assert_global_random_state_unchanged
+    # Close target, so detection (drawn using radar's random state) is near certain
+    target = GroundTruthState([7.5e3, 1e3, 2e3], timestamp=datetime.datetime(2026, 1, 1))
+
+    def factory(model_seed, radar_seed):
+        return AESARadar(
+            antenna_gain=30, position=StateVector([0.0] * 3), orientation=StateVector([0.0] * 3),
+            frequency=100e6, number_pulses=5, duty_cycle=0.1, band_width=30e6,
+            beam_width=np.deg2rad(10), probability_false_alarm=1e-6, rcs=10, receiver_noise=3,
+            swerling_on=False, beam_shape=Beam2DGaussian(peak_power=50e3),
+            beam_transition_model=StationaryBeam(centre=[np.deg2rad(15), np.deg2rad(20)]),
+            measurement_model=LinearGaussian(
+                noise_covar=np.diag([1, 1, 1]), mapping=[0, 1, 2], ndim_state=3, seed=model_seed),
+            seed=radar_seed)
+
+    def noise(radar, n=10):
+        detections = [detection for _ in range(n) for detection in radar.measure({target})]
+        assert len(detections) == n
+        return [detection.state_vector - detection.measurement_model.function(target)
+                for detection in detections]
+
+    with assert_global_random_state_unchanged():
+        draws = noise(factory(1, 2))
+        # Seeded model's noise not repeated (despite model being copied for each measurement)
+        assert len({tuple(np.ravel(draw)) for draw in draws}) == len(draws)
+        # Seeded model's random state used for noise, rather than radar's
+        assert np.array_equal(draws, noise(factory(1, 3)))
+        # Unseeded model uses radar's
+        assert np.array_equal(noise(factory(None, 2)), noise(factory(None, 2)))
+        assert not np.array_equal(noise(factory(None, 2)), noise(factory(None, 3)))

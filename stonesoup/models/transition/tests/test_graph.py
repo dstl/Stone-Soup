@@ -18,6 +18,7 @@ from stonesoup.models.transition.linear import ConstantVelocity
 from stonesoup.types.array import StateVectors
 from stonesoup.types.numeric import Probability
 from stonesoup.types.state import ParticleState
+from stonesoup.tests.seeding import check_seeding
 
 
 # The next fixture defines a simple network with 4 nodes and 4 edges that looks like:
@@ -196,3 +197,23 @@ def test_shortest_path_model(eval_fixture, graph):
     new_state = ParticleState(new_state_vectors, timestamp=new_timestamp)
     lik = transition_model.pdf(new_state, state, time_interval=time_interval)
     assert np.allclose(lik.astype(float), eval_lik.astype(float))
+
+
+def test_shortest_path_model_seeding(graph):
+    num_particles = 10
+    prior_sv = StateVectors([
+        np.zeros((num_particles,)),  # r
+        np.linspace(-0.2, 0.2, num_particles),  # r_dot
+        np.tile([1, 2], num_particles // 2),  # edge
+        np.tile([2, 3, 4, 4, 3], num_particles // 5),  # destination node
+        np.full((num_particles,), 1)  # source node
+    ])
+    state = ParticleState(prior_sv, timestamp=datetime.datetime(2026, 1, 1))
+
+    check_seeding(
+        lambda seed: OptimalPathToDestinationTransitionModel(
+            transition_model=ConstantVelocity(1), graph=graph,
+            destination_resample_probability=0.5, seed=seed),
+        lambda model, random_state: model.function(
+            state, time_interval=datetime.timedelta(seconds=1), noise=True,
+            random_state=random_state))

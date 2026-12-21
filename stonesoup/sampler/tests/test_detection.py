@@ -117,3 +117,14 @@ def test_detection_sampler(states, measurement_model, nsamples):
     assert len(samples) == nsamples
     # check the dimensions of samples
     assert samples.state_vector.shape[0] == measurement_model.ndim_state
+
+
+def test_gaussian_detection_particle_sampler_seeding():
+    from ...tests.seeding import check_seeding
+    detection = Detection(
+        [[1.], [2.]], timestamp=datetime.datetime(2026, 1, 1),
+        measurement_model=LinearGaussian(4, [0, 2], np.diag([1, 1])))
+    check_seeding(
+        lambda seed: GaussianDetectionParticleSampler(nsamples=20, seed=seed),
+        lambda sampler, random_state: sampler.sample(
+            {detection}, random_state=random_state).state_vector)

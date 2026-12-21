@@ -112,3 +112,55 @@ def test_detection_simulator(sensor_model1,
         for detection in detections:
             # Detection at location of ground truth or at platform.
             assert int(detection.state_vector[0]) in (int(n/3), 2*int(n/3))
+
+
+@pytest.mark.parametrize("attributes_inform", [{"sensor_name"}, {}])
+def test_informative(sensor_model1,
+                     transition_model1,
+                     attributes_inform):
+    # Tests that metadata is indeed attached to detections as specified:
+    sensor = deepcopy(sensor_model1)
+    sensor.sensor_name = "Tim"
+    platform = build_platform([sensor], 1.0)
+
+    initial_state = State(np.array([[0], [0], [0], [0]]),
+                          timestamp=datetime.datetime(2020, 4, 1))
+    ground_truth = SingleTargetGroundTruthSimulator(transition_model1,
+                                                    initial_state,
+                                                    number_steps=10)
+
+    detector = PlatformDetectionSimulator(
+        groundtruth=ground_truth,
+        platforms=[platform],
+        attributes_inform=attributes_inform)
+    for _, (_, detections) in enumerate(detector):
+        for detection in detections:
+            # Detection carries the right metadata:
+            if attributes_inform == {"sensor_name"}:
+                assert detection.metadata == {'sensor_name': 'Tim'}
+            elif attributes_inform == {}:
+                assert detection.metadata == {}
+
+
+def test_platform_detection_simulator_set_order():
+    # Platforms measured by another platform's radar get the same noise each run (#1237)
+    from ...platform.base import FixedPlatform
+    from ...sensor.radar.radar import RadarBearingRange
+    from ...tests.seeding import check_set_order_independence
+    timestamp = datetime.datetime(2026, 1, 1)
+
+    def run():
+        radar = RadarBearingRange(ndim_state=4, position_mapping=(0, 2),
+                                  noise_covar=np.diag([0.01, 1.]), seed=1)
+        platforms = [
+            FixedPlatform(states=State([[x], [0], [y], [0]], timestamp=timestamp),
+                          position_mapping=(0, 2), sensors=sensors)
+            for x, y, sensors in [(0, 0, [radar]), (100, 0, []), (0, 100, [])]]
+        groundtruth = SingleTargetGroundTruthSimulator(
+            CombinedLinearGaussianTransitionModel([ConstantVelocity(0.1)] * 2, seed=2),
+            State([[50], [1], [50], [1]], timestamp=timestamp), number_steps=3)
+        simulator = PlatformDetectionSimulator(groundtruth, platforms)
+        return [sorted(detection.state_vector.ravel().tolist() for detection in detections)
+                for _, detections in simulator]
+
+    check_set_order_independence(run)

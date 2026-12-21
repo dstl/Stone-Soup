@@ -1,9 +1,11 @@
 import copy
 from functools import partial
 
+
 import numpy as np
 
 from ..base import Property
+from ..random import RandomMixIn
 from ..functions import (gauss2sigma, unscented_transform, cub_points_and_tf)
 from ..models.base import LinearModel
 from ..models.transition.base import TransitionModel
@@ -179,32 +181,35 @@ class KalmanSmoother(Smoother):
         except (ValueError, TypeError):
             start = 1
 
-        subsq_state = track[-1]
-        smoothed_states = [subsq_state]
+        next_state = track[-1]
+        next_smoothed_state = track[-1]
+        smoothed_states = [next_smoothed_state]
         for state in reversed(track[start:-1]):
 
             # Delta t
-            time_interval = subsq_state.timestamp - state.timestamp
+            time_interval = next_state.timestamp - state.timestamp
 
-            # Retrieve the prediction from the subsequent (k+1th) timestep accessed previously
-            prediction = self._prediction(subsq_state)
+            # prediction for the subsequent (k+1th) timestep from the original track
+            prediction = self._prediction(next_state)
             # The smoothing gain, mean and covariance
             ksmooth_gain = self._smooth_gain(
                 state, prediction, time_interval=time_interval, **kwargs
             )
             smooth_mean = state.state_vector + ksmooth_gain @ (
-                subsq_state.state_vector - prediction.state_vector
+                next_smoothed_state.state_vector - prediction.state_vector
             )
             smooth_covar = (
                 state.covar
-                + ksmooth_gain @ (subsq_state.covar - prediction.covar) @ ksmooth_gain.T
+                + ksmooth_gain @ (next_smoothed_state.covar - prediction.covar) @ ksmooth_gain.T
             )
 
-            # Create a new type called SmoothedState?
+            # k+1 smoothed state
+            next_smoothed_state = type(state).from_state(state, smooth_mean, smooth_covar)
 
-            subsq_state = type(state).from_state(state, smooth_mean, smooth_covar)
+            smoothed_states.insert(0, next_smoothed_state)
 
-            smoothed_states.insert(0, subsq_state)
+            # Original unsmoothed state
+            next_state = state
 
         if start == 1:
             smoothed_states.insert(0, track[0])
@@ -325,7 +330,7 @@ class UnscentedKalmanSmoother(KalmanSmoother):
         return cross_covar @ np.linalg.inv(prediction.covar)
 
 
-class StochasticIntegrationSmoother(KalmanSmoother):
+class StochasticIntegrationSmoother(RandomMixIn, KalmanSmoother):
     r"""
     The stochastic integration version of the Kalman filter.
     As with the parent version of the Kalman smoother,
@@ -345,7 +350,32 @@ class StochasticIntegrationSmoother(KalmanSmoother):
         default=5, doc="order of SIR (orders 1, 3, 5 are currently supported)"
     )
 
-    def _smooth_gain(self, state, prediction, time_interval, **kwargs):
+    def smooth(self, track, random_state=None, default_random_state=None, **kwargs):
+        """
+        Perform the backward recursion to smooth the track.
+
+        Parameters
+        ----------
+        track : :class:`~.Track`
+            The input track.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used for stochastic integration. Default `None`, where the smoother's
+            own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the smoother is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
+
+        Returns
+        -------
+         : :class:`~.Track`
+            Shallow copy of input track with smoothed states
+        """
+        # Single random state, used for all states
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        return super().smooth(track, **random_kwargs, **kwargs)
+
+    def _smooth_gain(self, state, prediction, time_interval, random_state=None,
+                     default_random_state=None, **kwargs):
         """Calculate the smoothing gain
 
         Parameters
@@ -365,6 +395,7 @@ class StochasticIntegrationSmoother(KalmanSmoother):
         """
 
         # - initialisation
+        rng = self._get_random_state(random_state, default_random_state)
         predMean = prediction.mean
         filtMean = state.mean
         filtVar = state.covar
@@ -392,7 +423,7 @@ class StochasticIntegrationSmoother(KalmanSmoother):
             xpoints, w, fpoints = cub_points_and_tf(nx, self.SIorder, Sf,
                                                     efMean,
                                                     transition_function,
-                                                    prediction)
+                                                    prediction, rng)
             # Stochastic integration rule for predictive measurement
             # mean and covariance matrix
             fpoints_diff = fpoints - predMean

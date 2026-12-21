@@ -45,7 +45,7 @@ import numpy as np
 
 start_time = datetime.now().replace(microsecond=0)
 
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 
 from stonesoup.models.transition.linear import (
     CombinedLinearGaussianTransitionModel,

@@ -1,5 +1,6 @@
 import copy
 import datetime
+import gc
 import pickle
 
 import numpy as np
@@ -735,6 +736,10 @@ def test_creatable_from_state_error():
                              'CreatableFromState \\(or a subclass\\)'):
         class SubSubclassCfs(State, SubclassCfs):
             pass
+    # The class above failed in `__init_subclass__`, so was never initialised by `ABCMeta`
+    # and shares `State`'s ABC cache, but lingers in `State.__subclasses__()` until garbage
+    # collected, where later `issubclass` checks can corrupt `State`'s negative cache.
+    gc.collect()
 
 
 # noinspection PyUnusedLocal
@@ -745,6 +750,10 @@ def test_creatable_from_state_multi_base_error():
                        match='A CreatableFromState subclass must have exactly two superclasses'):
         class SubSubclassCfs(State, StateMutableSequence, SubclassCfs):
             pass
+    # The class above failed in `__init_subclass__`, so was never initialised by `ABCMeta`
+    # and shares `State`'s ABC cache, but lingers in `State.__subclasses__()` until garbage
+    # collected, where later `issubclass` checks can corrupt `State`'s negative cache.
+    gc.collect()
 
 
 def test_categorical_state():
@@ -1020,3 +1029,17 @@ def test_kernel_particle_state():
     assert 4 == prior.ndim
     assert np.array_equal(state_vector @ weights[:, np.newaxis], prior.mean)
     assert np.array_equal(state_vector @ np.diag(weights) @ state_vector.T, prior.covar)
+
+
+@pytest.mark.parametrize('generate', [ParticleState.generate_particles,
+                                      EnsembleState.generate_ensemble])
+def test_generate_random_state(generate):
+    from ...tests.seeding import assert_global_random_state_unchanged
+    mean, covar = np.array([[1.], [2.]]), np.diag([1., 2.])
+    with assert_global_random_state_unchanged():
+        vectors = generate(mean, covar, 10, random_state=np.random.default_rng(1))
+        assert np.array_equal(
+            vectors, generate(mean, covar, 10, random_state=np.random.default_rng(1)))
+    assert vectors.shape == (2, 10)
+    with pytest.raises(TypeError, match="random_state argument must be"):
+        generate(mean, covar, 10, 2)

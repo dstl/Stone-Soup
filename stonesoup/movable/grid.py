@@ -6,6 +6,7 @@ from ..base import Property
 from ..types.state import State
 from . import FixedMovable
 from .action.move_position_action import NStepDirectionalGridActionGenerator
+from ..types.orderedset import OrderedSet
 
 
 class _GridActionableMovable(FixedMovable):
@@ -53,7 +54,7 @@ class _GridActionableMovable(FixedMovable):
         : set of :class:`~.GridActionGenerator`
             Set of grid action generators, that describe the bounds of each action space.
         """
-        generators = set()
+        generators = OrderedSet()
         generators.add(self.generator(
             owner=self,
             attribute="position",
@@ -88,15 +89,10 @@ class NStepDirectionalGridMovable(_GridActionableMovable):
     of each axis. This movable implements the :class:`~.NStepDirectionalGridActionGenerator`"""
 
     generator = NStepDirectionalGridActionGenerator
-    _generator_kwargs = _GridActionableMovable._generator_kwargs | {'n_steps', 'step_size'}
+    _generator_kwargs = _GridActionableMovable._generator_kwargs | {'n_steps'}
 
     n_steps: int = Property(
         default=1,
         doc="The number of steps that can be moved in either direction "
             "along specified dimensions"
-    )
-
-    step_size: int = Property(
-        default=1,
-        doc="The number of grid cells per step"
     )
