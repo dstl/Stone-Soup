@@ -25,6 +25,7 @@ from ...types.detection import Detection, TrueDetection
 from ...types.hypothesis import SingleHypothesis
 from ...types.prediction import Prediction
 from ...types.state import GaussianState, ParticleState
+from ...tests.seeding import check_seeding
 from ...types.update import ParticleStateUpdate, Update, GaussianMixtureUpdate, \
     ASDGaussianStateUpdate, EnsembleStateUpdate
 from ..simple import (
@@ -445,7 +446,9 @@ def test_measurement_model(initiator):
     ),
 ], ids=['SinglePoint', 'LinearMeasurement'])
 def test_gaussian_particle(gaussian_initiator):
-    particle_initiator = GaussianParticleInitiator(gaussian_initiator)
+    # Particles are sampled, so use enough that the mean and covariance tolerances below are not
+    # exceeded by chance
+    particle_initiator = GaussianParticleInitiator(gaussian_initiator, number_particles=2000)
 
     timestamp = datetime.datetime.now()
     detections = [Detection(np.array([[5]]), timestamp),
@@ -659,3 +662,53 @@ def test_particle_gaussian_initiator(dummy_particle_initiator):
                np.allclose(track.state.mean, detections[1].state_vector, atol=0.5)
         assert np.allclose(track.covar, measurement_model.covar(), atol=0.5)
         assert track.timestamp == timestamp
+
+
+@pytest.mark.parametrize("initiator_class, size_property", [
+    (GaussianParticleInitiator, 'number_particles'),
+    (EnsembleInitiator, 'ensemble_size'),
+])
+def test_sampling_initiator_seeding(initiator_class, size_property):
+    timestamp = datetime.datetime(2026, 1, 1)
+    detection = Detection(np.array([[5]]), timestamp)
+
+    def factory(seed):
+        gaussian_initiator = SinglePointInitiator(
+            GaussianState(np.array([[0]]), np.array([[100]])),
+            LinearGaussian(1, [0], np.array([[1]])))
+        return initiator_class(gaussian_initiator, **{size_property: 20}, seed=seed)
+
+    def call(initiator, random_state):
+        tracks = initiator.initiate({detection}, timestamp, random_state=random_state)
+        return next(iter(tracks)).state_vector
+
+    check_seeding(factory, call)
+
+    # Prior state sampled on construction
+    check_seeding(factory, lambda initiator, _: initiator.prior_state.state_vector,
+                  random_state_arg=False)
+
+
+def test_multi_measurement_passes_kwargs():
+    from unittest import mock
+    measurement_initiator = create_multi_measurement_initiator(MultiMeasurementInitiator)
+    random_state = np.random.RandomState(1)
+    timestamp = datetime.datetime(2026, 1, 1)
+    detections = {Detection(np.array([[5], [2]]), timestamp)}
+    later = timestamp + datetime.timedelta(seconds=10)
+    later_detections = {Detection(np.array([[5], [3]]), later)}
+
+    data_associator = measurement_initiator.data_associator
+    with mock.patch.object(measurement_initiator.initiator, 'initiate',
+                           wraps=measurement_initiator.initiator.initiate) as initiate, \
+            mock.patch.object(data_associator, 'associate',
+                              wraps=data_associator.associate) as associate, \
+            mock.patch.object(measurement_initiator.updater, 'update',
+                              wraps=measurement_initiator.updater.update) as update:
+        measurement_initiator.initiate(detections, timestamp, random_state=random_state)
+        measurement_initiator.initiate(later_detections, later, random_state=random_state)
+    # e.g. so random state reaches a particle updater, or sampling initiator
+    for method in (initiate, associate, update):
+        assert method.called
+        assert all(call.kwargs.get('random_state') is random_state
+                   for call in method.call_args_list)

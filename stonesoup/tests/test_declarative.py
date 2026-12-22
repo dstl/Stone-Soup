@@ -386,3 +386,53 @@ def test_default_factory():
     with pytest.raises(ValueError, match="Cannot have both default and default_factory"):
         class TestClass(Base):
             i: Any = Property(default="1", default_factory=lambda: "1")
+
+
+def test_keyword_only():
+    import inspect
+
+    class TestKeywordOnly(Base):
+        a: int = Property()
+        c: int = Property(default=3, keyword_only=True)
+        b: int = Property(default=2)
+
+    assert list(TestKeywordOnly.properties) == ['a', 'b', 'c']
+    parameters = inspect.signature(TestKeywordOnly).parameters
+    assert parameters['b'].kind == inspect.Parameter.POSITIONAL_OR_KEYWORD
+    assert parameters['c'].kind == inspect.Parameter.KEYWORD_ONLY
+
+    instance = TestKeywordOnly(1, 20, c=30)
+    assert (instance.a, instance.b, instance.c) == (1, 20, 30)
+    assert TestKeywordOnly(1).c == 3
+    with pytest.raises(TypeError, match="too many positional arguments"):
+        TestKeywordOnly(1, 2, 3)
+
+    # Subclass properties (mandatory and optional) are placed before keyword only ones
+    class TestKeywordOnlySubclass(TestKeywordOnly):
+        d: int = Property()
+        e: int = Property(default=5)
+
+    assert list(TestKeywordOnlySubclass.properties) == ['a', 'd', 'b', 'e', 'c']
+    instance = TestKeywordOnlySubclass(1, 4, 2, 50)
+    assert (instance.a, instance.d, instance.b, instance.e, instance.c) == (1, 4, 2, 50, 3)
+    with pytest.raises(TypeError, match="too many positional arguments"):
+        TestKeywordOnlySubclass(1, 4, 2, 50, 3)
+
+
+def test_keyword_only_custom_init():
+    class TestKeywordOnlyInit(Base):
+        a: int = Property()
+        b: int = Property(default=2, keyword_only=True)
+
+        def __init__(self, a, *, b=2):
+            super().__init__(a, b=b)
+
+    assert TestKeywordOnlyInit(1, b=3).b == 3
+
+    with pytest.raises(TypeError, match="missing keyword only argument"):
+        class TestKeywordOnlyBadInit(Base):
+            a: int = Property()
+            b: int = Property(default=2, keyword_only=True)
+
+            def __init__(self, a):
+                super().__init__(a)

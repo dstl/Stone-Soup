@@ -1029,3 +1029,25 @@ def test_ecbruf_errors(measurement_model, prediction, measurement):
     # Run updater
     with pytest.raises(ValueError):
         _ = updater.update(SingleHypothesis(prediction=prediction, measurement=measurement))
+
+
+def test_recursive_ensemble_seeding():
+    from stonesoup.types.array import StateVectors
+    from stonesoup.tests.seeding import check_seeding
+
+    timestamp = datetime.datetime(2026, 1, 1)
+    ensemble = StateVectors(np.linspace([[-8.], [0.5]], [[-5.], [0.9]], 20, axis=1)[..., 0])
+    measurement = Detection(np.array([[-6.23]]), timestamp)
+
+    def call(updater, random_state):
+        hypothesis = SingleHypothesis(
+            prediction=EnsembleStatePrediction(ensemble, timestamp=timestamp),
+            measurement=measurement)
+        return updater.update(hypothesis, random_state=random_state).state_vector
+
+    check_seeding(
+        lambda seed: RecursiveEnsembleUpdater(
+            measurement_model=LinearGaussian(
+                ndim_state=2, mapping=[0], noise_covar=np.array([[0.04]]), seed=10),
+            number_steps=3, seed=seed),
+        call)

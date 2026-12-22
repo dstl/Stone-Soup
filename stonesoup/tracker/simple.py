@@ -10,6 +10,7 @@ from ..functions import gm_reduce_single
 from ..initiator import Initiator
 from ..reader import DetectionReader
 from ..types.array import StateVectors
+from ..types.orderedset import OrderedSet
 from ..types.prediction import GaussianStatePrediction
 from ..types.track import Track
 from ..types.update import GaussianStateUpdate
@@ -50,7 +51,7 @@ class SingleTargetTracker(_TrackerMixInNext, Tracker):
 
     @property
     def tracks(self) -> set[Track]:
-        return {self._track} if self._track else set()
+        return OrderedSet([self._track]) if self._track else OrderedSet()
 
     def __next__(self) -> tuple[datetime.datetime, set[Track]]:
         time, detections = next(self.detector_iter)
@@ -104,7 +105,7 @@ class SingleTargetMixtureTracker(_TrackerMixInNext, Tracker):
 
     @property
     def tracks(self) -> set[Track]:
-        return {self._track} if self._track else set()
+        return OrderedSet([self._track]) if self._track else OrderedSet()
 
     def __next__(self) -> tuple[datetime.datetime, set[Track]]:
         time, detections = next(self.detector_iter)
@@ -113,7 +114,7 @@ class SingleTargetMixtureTracker(_TrackerMixInNext, Tracker):
             associations = self.data_associator.associate(
                 self.tracks, detections, time)
 
-            unassociated_detections = set(detections)
+            unassociated_detections = OrderedSet(detections)
             for track, multihypothesis in associations.items():
 
                 # calculate the Track's state as a Gaussian Mixture of
@@ -195,7 +196,7 @@ class MultiTargetTracker(_TrackerMixInNext, Tracker):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._tracks = set()
+        self._tracks = OrderedSet()
 
     @property
     def tracks(self) -> set[Track]:
@@ -247,7 +248,7 @@ class MultiTargetMixtureTracker(_TrackerMixInNext, Tracker):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self._tracks = set()
+        self._tracks = OrderedSet()
 
     @property
     def tracks(self) -> set[Track]:
@@ -258,7 +259,7 @@ class MultiTargetMixtureTracker(_TrackerMixInNext, Tracker):
 
         associations = self.data_associator.associate(
             self.tracks, detections, time)
-        unassociated_detections = set(detections)
+        unassociated_detections = OrderedSet(detections)
         for track, multihypothesis in associations.items():
 
             # calculate each Track's state as a Gaussian Mixture of

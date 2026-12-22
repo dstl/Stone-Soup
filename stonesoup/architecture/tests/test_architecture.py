@@ -10,6 +10,7 @@ from ..edge import Edge, Edges, FusionQueue, Message, DataPiece
 from ..generator import NetworkArchitectureGenerator
 from ..node import RepeaterNode, SensorNode, FusionNode, Node
 from ...types.detection import TrueDetection
+from ...types.orderedset import OrderedSet
 from ...types.state import GaussianState
 from ...types.track import Track
 
@@ -507,7 +508,7 @@ def test_information_arch_measure(edge_lists, ground_truths, times):
     for sensornode in network.sensor_nodes:
         # Check that a detection is made for all 3 targets
         assert len(all_detections[sensornode]) == 3
-        assert isinstance(all_detections[sensornode], set)
+        assert isinstance(all_detections[sensornode], OrderedSet)
         for detection in all_detections[sensornode]:
             assert isinstance(detection, TrueDetection)
 
@@ -527,7 +528,7 @@ def test_information_arch_measure_no_noise(edge_lists, ground_truths, times):
     assert all_detections.keys() == network.sensor_nodes
     for sensornode in network.sensor_nodes:
         assert len(all_detections[sensornode]) == 3
-        assert isinstance(all_detections[sensornode], set)
+        assert isinstance(all_detections[sensornode], OrderedSet)
         for detection in all_detections[sensornode]:
             assert isinstance(detection, TrueDetection)
 
@@ -544,7 +545,7 @@ def test_information_arch_measure_no_detections(edge_lists, ground_truths, times
     # There should exist a key for each sensor node containing an empty list
     for sensornode in network.sensor_nodes:
         assert len(all_detections[sensornode]) == 0
-        assert isinstance(all_detections[sensornode], set)
+        assert isinstance(all_detections[sensornode], OrderedSet)
 
 
 def test_information_arch_measure_no_time(edge_lists, ground_truths):
@@ -556,7 +557,7 @@ def test_information_arch_measure_no_time(edge_lists, ground_truths):
     assert all_detections.keys() == network.sensor_nodes
     for sensornode in network.sensor_nodes:
         assert len(all_detections[sensornode]) == 3
-        assert isinstance(all_detections[sensornode], set)
+        assert isinstance(all_detections[sensornode], OrderedSet)
         for detection in all_detections[sensornode]:
             assert isinstance(detection, TrueDetection)
 

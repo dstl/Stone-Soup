@@ -9,6 +9,7 @@ from ..sensor.sensor import Sensor
 from ..types.detection import Detection
 from ..types.hypothesis import Hypothesis
 from ..types.track import Track
+from ..types.orderedset import OrderedSet
 from .edge import DataPiece, FusionQueue
 from ..tracker.base import Tracker
 from ._functions import _dict_set
@@ -160,7 +161,7 @@ class FusionNode(Node):
                 raise RuntimeError(f"Tracking thread in {self.label!r} unexpectedly ended")
 
         added = False
-        updated_tracks = set()
+        updated_tracks = OrderedSet()
         time = None
         while True:
             waiting_for_data = self.fusion_queue.waiting_for_data

@@ -6,12 +6,12 @@ from typing import Any
 
 import numpy as np
 import scipy
-from ordered_set import OrderedSet
 
 from ..base import Property
 from ..measures import Euclidean, Measure
 from ..types.association import AssociationSet, TimeRangeAssociation
 from ..types.groundtruth import GroundTruthPath
+from ..types.orderedset import OrderedSet
 from ..types.state import State
 from ..types.time import TimeRange
 from ..types.track import Track
@@ -219,6 +219,9 @@ class ClearMotAssociator(TwoTrackToTrackAssociator):
                                  ) -> set[tuple[str, str]]:
         """Match unassigned tracks using Munkers algorithm and distance threshold.
         """
+        # Lists, for indexing
+        truth_ids_at_current_time = list(truth_ids_at_current_time)
+        track_ids_at_current_time = list(track_ids_at_current_time)
         num_truth_unassigned = len(truth_ids_at_current_time)
         num_tracks_unassigned = len(track_ids_at_current_time)
         cost_matrix = np.zeros((num_truth_unassigned, num_tracks_unassigned), dtype=float)

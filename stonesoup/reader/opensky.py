@@ -15,6 +15,7 @@ from .base import Reader, DetectionReader, GroundTruthReader
 from ..base import Property
 from ..buffered_generator import BufferedGenerator
 from ..types.detection import Detection
+from ..types.orderedset import OrderedSet
 from ..types.groundtruth import GroundTruthPath, GroundTruthState
 from ..types.state import State
 
@@ -172,8 +173,9 @@ class OpenSkyNetworkDetectionReader(_OpenSkyNetworkReader, DetectionReader):
     @BufferedGenerator.generator_method
     def detections_gen(self):
         for time, states_and_metadata in self.data_gen():
-            yield time, {Detection(state.state_vector, state.timestamp, metadata=metadata)
-                         for state, metadata in states_and_metadata}
+            yield time, OrderedSet(
+                Detection(state.state_vector, state.timestamp, metadata=metadata)
+                for state, metadata in states_and_metadata)
 
 
 class OpenSkyNetworkGroundTruthReader(_OpenSkyNetworkReader, GroundTruthReader):
@@ -201,7 +203,7 @@ class OpenSkyNetworkGroundTruthReader(_OpenSkyNetworkReader, GroundTruthReader):
         groundtruth_dict = {}
 
         for time, states_and_metadata in self.data_gen():
-            updated_paths = set()
+            updated_paths = OrderedSet()
             for state, metadata in states_and_metadata:
                 path_id = metadata.get('icao24')
                 if path_id is None:

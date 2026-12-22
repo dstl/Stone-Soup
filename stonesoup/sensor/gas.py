@@ -4,13 +4,15 @@ import numpy as np
 
 from .sensor import Sensor
 from ..base import Property
+from ..random import RandomMixIn
 from ..types.detection import TrueDetection
+from ..types.orderedset import OrderedSet
 from ..types.groundtruth import GroundTruthState
 from ..models.measurement.gas import IsotropicPlume
 from ..types.numeric import Probability
 
 
-class GasIntensitySensor(Sensor):
+class GasIntensitySensor(RandomMixIn, Sensor):
     """A simple gas sensor that measures the concentration of gas at the
     location of the sensor. It implements the :class:`~.IsotropicPlume`
     model for calculating concentration.
@@ -38,7 +40,7 @@ class GasIntensitySensor(Sensor):
     )
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
-                **kwargs) -> set[TrueDetection]:
+                random_state=None, default_random_state=None, **kwargs) -> set[TrueDetection]:
         """Generate a measurement for a given state
 
         Parameters
@@ -50,6 +52,13 @@ class GasIntensitySensor(Sensor):
             case :meth:`~.Model.rvs` is used; if `False`, no noise will be added). If `False`,
             the :attr:`sensing_threshold` and :attr:`missed_detection_probability` are not
             considered.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the measurement model, for noise and missed detections.
+            Default `None`, where the sensor's own random state is used (see
+            :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the sensor is unseeded, typically that of the component using it
+            (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -61,8 +70,10 @@ class GasIntensitySensor(Sensor):
         """
 
         measurement_model = self.measurement_model
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
-        detections = set()
+        detections = OrderedSet()
         for truth in ground_truths:
             measurement_vector = measurement_model.function(truth, noise=noise, **kwargs)
 

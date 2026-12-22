@@ -176,7 +176,8 @@ hypothesiser = PDAHypothesiser(predictor,
                                updater,
                                clutter_spatial_density,
                                prob_gate=0.9999,
-                               prob_detect=prob_detection)
+                               prob_detect=prob_detection,
+                               normalise=False)
 
 hypothesiser = MFAHypothesiser(hypothesiser)
 data_associator = MFADataAssociator(hypothesiser,

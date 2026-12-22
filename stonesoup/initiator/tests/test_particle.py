@@ -119,3 +119,23 @@ def test_smc_phd_initiator(num_particles, num_track_samples, threshold, resample
     for track in tracks:
         assert len(track.state) == num_track_samples
         assert float(np.sum(track.state.weight)) == pytest.approx(1, abs=1e-10)
+
+
+def test_smc_phd_initiator_passes_kwargs(dummy_predictor, dummy_updater):
+    from unittest import mock
+    timestamp = datetime(2026, 1, 1)
+    detections = {TrueDetection(StateVector([0]), timestamp=timestamp, groundtruth_path=None)}
+    prior = ParticleState(state_vector=StateVectors([list(range(10))]),
+                          weight=np.full(10, 1 / 10), timestamp=timestamp)
+    resampler = SystematicResampler()
+    initiator = SMCPHDInitiator(prior_state=prior, predictor=dummy_predictor,
+                                updater=dummy_updater, threshold=0.7, resampler=resampler)
+    random_state = np.random.RandomState(1)
+    with mock.patch.object(dummy_predictor, 'predict', wraps=dummy_predictor.predict) as predict, \
+            mock.patch.object(resampler, 'resample', wraps=resampler.resample) as resample:
+        tracks = initiator.initiate(detections, timestamp, random_state=random_state)
+    assert tracks
+    for method in (predict, resample):
+        assert method.called
+        assert all(call.kwargs.get('random_state') is random_state
+                   for call in method.call_args_list)

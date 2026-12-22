@@ -46,6 +46,54 @@ def test_gaussianmixture_reducer_w_tags(kdtree_max_distance):
     assert len(reduced_mixture_state) == 1
 
 
+def _random_components(order=None):
+    rng = np.random.default_rng(1)
+    components = [
+        TaggedWeightedGaussianState(
+            state_vector=rng.uniform(-10, 10, (2, 1)), covar=np.eye(2),
+            weight=rng.uniform(0.1, 1), tag=i)
+        for i in range(60)]
+    return components if order is None else [components[i] for i in order]
+
+
+def _reduce(components, kdtree_max_distance):
+    mixturereducer = GaussianMixtureReducer(
+        prune_threshold=1e-6, merge_threshold=4, kdtree_max_distance=kdtree_max_distance)
+    return [(component.weight, component.state_vector, component.covar)
+            for component in mixturereducer.reduce(GaussianMixture(components))]
+
+
+def test_gaussianmixture_reducer_order_independence(kdtree_max_distance):
+    result = _reduce(_random_components(), kdtree_max_distance)
+    assert len(result) < 60  # Some merged
+
+    rng = np.random.default_rng(2)
+    for _ in range(3):
+        np.testing.assert_equal(
+            _reduce(_random_components(rng.permutation(60)), kdtree_max_distance), result)
+
+
+def test_gaussianmixture_reducer_kdtree_beyond_components():
+    # kdtree gating all components gives same result as without kdtree
+    np.testing.assert_equal(
+        _reduce(_random_components(), 1000), _reduce(_random_components(), None))
+
+
+def test_gaussianmixture_reducer_merge_gate(kdtree_max_distance):
+    # Both within threshold of highest weighted component, but not each other, and not of
+    # highest weighted component once other is merged into it
+    components = [
+        WeightedGaussianState([[0], [0]], np.eye(2), weight=1),
+        WeightedGaussianState([[3], [0]], np.eye(2), weight=0.6),
+        WeightedGaussianState([[-3.5], [0]], np.eye(2), weight=0.5)]
+    mixturereducer = GaussianMixtureReducer(
+        merge_threshold=16, kdtree_max_distance=kdtree_max_distance)
+
+    reduced_components = mixturereducer.reduce(GaussianMixture(components))
+
+    assert len(reduced_components) == 1
+
+
 def test_gaussianmixture_reducer(kdtree_max_distance):
     dim = 4
     num_states = 10

@@ -17,7 +17,6 @@ data can be difficult or costly to acquire.
 from datetime import datetime
 from datetime import timedelta
 import numpy as np
-import random
 
 
 # Stone Soup imports:
@@ -39,7 +38,6 @@ from stonesoup.tracker.simple import MultiTargetMixtureTracker
 # tracking scenarios with the same parameters.
 start_time = datetime.now()
 np.random.seed(783)
-random.seed(783)
 
 # %%
 # Create the Stationary Platform
@@ -102,6 +100,8 @@ params = ((-10000, 10000),  # clutter min x and max x
           (-10000, 10000),  # clutter min y and max y
           (8000, 10000))  # clutter min z and max z
 clutter_model = ClutterModel(
+     ndim_state=6,
+     mapping=radar_mapping,
      clutter_rate=0.5,
      distribution=np.random.default_rng().uniform,
      dist_params=params

@@ -2,12 +2,15 @@ import datetime
 
 import numpy as np
 import pytest
+from scipy.stats import norm
 
 from ..probability import PDAHypothesiser
 from ..mfa import MFAHypothesiser
 from ...gater.distance import DistanceGater
 from ...measures import Euclidean
 from ...types.detection import Detection, MissedDetection
+from ...types.hypothesis import SingleProbabilityHypothesis
+from ...types.multihypothesis import MultipleHypothesis
 from ...types.mixture import GaussianMixture
 from ...types.numeric import Probability
 from ...types.state import TaggedWeightedGaussianState
@@ -17,7 +20,7 @@ from ...types.update import GaussianMixtureUpdate
 
 @pytest.fixture()
 def hypothesiser(predictor, updater):
-    return PDAHypothesiser(predictor, updater, 1e-3, include_all=True)
+    return PDAHypothesiser(predictor, updater, 1e-3, include_all=True, normalise=False)
 
 
 def test_mfa(hypothesiser, updater):
@@ -134,3 +137,59 @@ def test_mfa_bad_timestamp(hypothesiser):
 
     with pytest.warns(match="All detections should have the same timestamp"):
         hypothesiser.hypothesise(track, detections, timestamp, tuple(detections))
+
+
+def test_mfa_float_component_weight_tiny_probability(predictor):
+    """A component weight as a float (e.g. from an initiator) times a hypothesis probability too
+    small for a float isn't zero"""
+    timestamp = datetime.datetime.now()
+    detection = Detection(np.array([[2]]), timestamp)
+    log_probability = -1000
+
+    class TinyHypothesiser(PDAHypothesiser):
+        def hypothesise(self, track, detections, timestamp, **kwargs):
+            prediction = self.predictor.predict(track, timestamp=timestamp)
+            return MultipleHypothesis([
+                SingleProbabilityHypothesis(
+                    prediction, MissedDetection(timestamp=timestamp), Probability(1)),
+                SingleProbabilityHypothesis(
+                    prediction, detection, Probability(log_probability, log_value=True))])
+
+    hypothesiser = MFAHypothesiser(TinyHypothesiser(predictor, None, 1e-3, normalise=False))
+    track = Track([GaussianMixture([TaggedWeightedGaussianState(
+        state_vector=[[0]], covar=[[1]], weight=1., tag=[], timestamp=timestamp)])])
+    multi_hypothesis = hypothesiser.hypothesise(
+        track, {detection}, timestamp, detections_tuple=(detection,))
+
+    weights = {hypothesis.measurement: hypothesis.prediction.weight
+               for hypothesis in multi_hypothesis}
+    assert weights[detection].log_value == pytest.approx(log_probability)
+    assert -np.log(weights[detection]) == pytest.approx(-log_probability)
+
+
+def test_mfa_penalises_poor_histories(hypothesiser):
+    """Histories are weighted by likelihood ratio across components, so a component far from the
+    detection isn't kept at its prior weight by its missed detection hypothesis"""
+    hypothesiser = MFAHypothesiser(hypothesiser)
+    timestamp = datetime.datetime.now()
+    track = Track([GaussianMixture([
+        TaggedWeightedGaussianState(
+            state_vector=[[0]], covar=[[1]], weight=Probability(0.5), tag=[1],
+            timestamp=timestamp),
+        TaggedWeightedGaussianState(
+            state_vector=[[10]], covar=[[1]], weight=Probability(0.5), tag=[2],
+            timestamp=timestamp),
+    ])])
+    # Test predictor adds 1 to state vector and doubles covariance
+    detection = Detection(np.array([[1]]), timestamp)
+    multi_hypothesis = hypothesiser.hypothesise(
+        track, {detection}, timestamp, detections_tuple=(detection,))
+    weights = {tuple(hypothesis.prediction.tag): hypothesis.prediction.weight
+               for hypothesis in multi_hypothesis}
+
+    pda = hypothesiser.hypothesiser
+    expected_ratio = (pda.prob_detect * norm.pdf(0, scale=np.sqrt(2))
+                      / pda.clutter_spatial_density
+                      / (1 - pda.prob_detect * pda.prob_gate))
+    assert float(weights[(1, 1)] / weights[(2, 0)]) == pytest.approx(expected_ratio)
+    assert float(weights[(1, 1)] / weights[(1, 0)]) == pytest.approx(expected_ratio)

@@ -7,6 +7,7 @@ from ..base import Property
 from ..dataassociator.base import Associator
 from ..measures.base import BaseMeasure
 from ..types.association import Association, AssociationSet
+from ..types.orderedset import OrderedSet
 
 
 class OneToOneAssociator(Associator):
@@ -107,8 +108,8 @@ class OneToOneAssociator(Associator):
                               for assoc in associations.associations
                               for obj in assoc.objects}
 
-        unassociated_a = set(objects_a) - associated_objects
-        unassociated_b = set(objects_b) - associated_objects
+        unassociated_a = OrderedSet(objects_a) - associated_objects
+        unassociated_b = OrderedSet(objects_b) - associated_objects
 
         return associations, unassociated_a, unassociated_b
 

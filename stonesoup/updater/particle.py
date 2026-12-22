@@ -1,7 +1,7 @@
 import copy
 import warnings
 from collections.abc import Callable, Collection
-from functools import lru_cache
+from ..functions.caching import instance_lru_cache
 
 import numpy as np
 from scipy.linalg import inv
@@ -13,7 +13,9 @@ from .base import Updater
 from .kalman import KalmanUpdater, ExtendedKalmanUpdater
 from ..base import Property
 from ..functions import cholesky_eps, sde_euler_maruyama_integration
+from ..models.measurement import MeasurementModel
 from ..predictor.particle import MultiModelPredictor, RaoBlackwellisedMultiModelPredictor
+from ..random import RandomMixIn
 from ..resampler import Resampler
 from ..regulariser import Regulariser
 from ..types.numeric import Probability
@@ -22,7 +24,7 @@ from ..types.prediction import (
 from ..types.update import ParticleStateUpdate, Update
 
 
-class ParticleUpdater(Updater):
+class ParticleUpdater(RandomMixIn, Updater):
     """Particle Updater
 
     Perform an update by multiplying particle weights by PDF of measurement
@@ -33,6 +35,12 @@ class ParticleUpdater(Updater):
     required).
     """
 
+    measurement_model: MeasurementModel = Property(
+        default=None,
+        doc="The measurement model to be used. This need not be defined if a "
+            "measurement model is provided in the measurement. If no model "
+            "specified on construction, or in the measurement, then error "
+            "will be thrown.")
     resampler: Resampler = Property(default=None, doc='Resampler to prevent particle degeneracy')
     regulariser: Regulariser = Property(
         default=None,
@@ -59,7 +67,7 @@ class ParticleUpdater(Updater):
             warnings.warn('`regulariser` has been defined but a `resampler` has not. This'
                           ' is not normal procedure.')
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         """Particle Filter update step
 
         Parameters
@@ -67,6 +75,12 @@ class ParticleUpdater(Updater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
+            their seeds. Default `None` (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component using
+            it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -74,15 +88,16 @@ class ParticleUpdater(Updater):
             The state posterior
         """
 
+        # Passed on to (unseeded) resampler and regulariser
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+
         predicted_state = Update.from_state(
             state=hypothesis.prediction,
             hypothesis=hypothesis,
             timestamp=hypothesis.prediction.timestamp)
 
-        if hypothesis.measurement.measurement_model is None:
-            measurement_model = self.measurement_model
-        else:
-            measurement_model = hypothesis.measurement.measurement_model
+        measurement_model = self._check_measurement_model(
+            hypothesis.measurement.measurement_model)
 
         # p(y_k|x_k)
         loglikelihood = measurement_model.logpdf(hypothesis.measurement, predicted_state,
@@ -103,23 +118,25 @@ class ParticleUpdater(Updater):
         # Resample
         resample_flag = True
         if self.resampler is not None:
-            resampled_state = self.resampler.resample(predicted_state)
+            resampled_state = self.resampler.resample(predicted_state, **random_kwargs)
             if resampled_state == predicted_state:
                 resample_flag = False
             predicted_state = resampled_state
 
         if self.regulariser is not None and resample_flag:
             predicted_state = self.regulariser.regularise(predicted_state.parent,
-                                                          predicted_state)
+                                                          predicted_state, **random_kwargs)
 
         return predicted_state
 
-    @lru_cache()
+    @instance_lru_cache()
     def predict_measurement(self, predicted_state, measurement_model=None, measurement_noise=True,
-                            **kwargs):
+                            random_state=None, default_random_state=None, **kwargs):
 
-        if measurement_model is None:
-            measurement_model = self.measurement_model
+        measurement_model = self._check_measurement_model(measurement_model)
+        # Passed on to (unseeded) measurement model, for measurement noise
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        kwargs.update(random_kwargs)
 
         new_state_vector = measurement_model.function(
             predicted_state, noise=measurement_noise, **kwargs)
@@ -128,7 +145,7 @@ class ParticleUpdater(Updater):
             predicted_state, state_vector=new_state_vector, timestamp=predicted_state.timestamp)
 
 
-class GromovFlowParticleUpdater(Updater):
+class GromovFlowParticleUpdater(RandomMixIn, Updater):
     """Gromov Flow Particle Updater
 
     This is implementation of Gromov method for stochastic particle flow
@@ -144,12 +161,35 @@ class GromovFlowParticleUpdater(Updater):
            method for stochastic particle flow filters." 2017
     """
 
-    def update(self, hypothesis, **kwargs):
+    measurement_model: MeasurementModel = Property(
+        default=None,
+        doc="The measurement model to be used. This need not be defined if a "
+            "measurement model is provided in the measurement. If no model "
+            "specified on construction, or in the measurement, then error "
+            "will be thrown.")
 
-        if hypothesis.measurement.measurement_model is None:
-            measurement_model = self.measurement_model
-        else:
-            measurement_model = hypothesis.measurement.measurement_model
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
+        """Update particles by Gromov flow
+
+        Parameters
+        ----------
+        hypothesis : :class:`~.SingleHypothesis`
+            Hypothesis with predicted particle state and associated detection.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used for the stochastic flow. Default `None`, where the updater's own
+            random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
+
+        Returns
+        -------
+        : :class:`~.ParticleStateUpdate`
+            The updated particle state.
+        """
+        rng = self._get_random_state(random_state, default_random_state)
+        measurement_model = self._check_measurement_model(
+            hypothesis.measurement.measurement_model)
 
         num_steps = 20
         b = 2
@@ -180,12 +220,13 @@ class GromovFlowParticleUpdater(Updater):
             f = -b @ (measurement_particle_state_vector - hypothesis.measurement.state_vector)
 
             Q = b @ H @ a
-            B = cholesky_eps((Q+Q.T)/2)
+            B = cholesky_eps((Q+Q.T)/2, lower=True)
 
             return f, B
 
         for particle in particles:
-            particle.state_vector = sde_euler_maruyama_integration(function, time_steps, particle)
+            particle.state_vector = sde_euler_maruyama_integration(
+                function, time_steps, particle, rng)
 
         return ParticleStateUpdate(
             None,
@@ -267,10 +308,11 @@ class GromovFlowKalmanParticleUpdater(GromovFlowParticleUpdater):
 class MultiModelParticleUpdater(ParticleUpdater):
     """Particle Updater for the Multi Model system"""
 
+    measurement_model: MeasurementModel = Property(doc="measurement model")
     predictor: MultiModelPredictor = Property(
         doc="Predictor which hold holds transition matrix")
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         """Particle Filter update step
 
         Parameters
@@ -278,16 +320,20 @@ class MultiModelParticleUpdater(ParticleUpdater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
+            their seeds. Default `None` (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : :class:`~.MultiModelParticleStateUpdate`
             The state posterior
         """
-        if hypothesis.measurement.measurement_model is None:
-            measurement_model = self.measurement_model
-        else:
-            measurement_model = hypothesis.measurement.measurement_model
+        measurement_model = self._check_measurement_model(
+            hypothesis.measurement.measurement_model)
 
         update = Update.from_state(
             hypothesis.prediction,
@@ -309,16 +355,17 @@ class MultiModelParticleUpdater(ParticleUpdater):
         # Normalise the weights
         update.log_weight -= logsumexp(update.log_weight)
 
-        # Resample
+        # Resample, passing on random state to (unseeded) resampler and regulariser
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         resample_flag = True
         if self.resampler is not None:
-            resampled_state = self.resampler.resample(update)
+            resampled_state = self.resampler.resample(update, **random_kwargs)
             if resampled_state == update:
                 resample_flag = False
             update = resampled_state
 
         if self.regulariser is not None and resample_flag:
-            update = self.regulariser.regularise(update.parent, update)
+            update = self.regulariser.regularise(update.parent, update, **random_kwargs)
 
         return update
 
@@ -329,7 +376,7 @@ class RaoBlackwellisedParticleUpdater(MultiModelParticleUpdater):
     predictor: RaoBlackwellisedMultiModelPredictor = Property(
         doc="Predictor which hold holds transition matrix, models and mappings")
 
-    def update(self, hypothesis, **kwargs):
+    def update(self, hypothesis, random_state=None, default_random_state=None, **kwargs):
         """Particle Filter update step
 
         Parameters
@@ -337,6 +384,12 @@ class RaoBlackwellisedParticleUpdater(MultiModelParticleUpdater):
         hypothesis : :class:`~.Hypothesis`
             Hypothesis with predicted state and associated detection used for
             updating.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
+            their seeds. Default `None` (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -344,10 +397,8 @@ class RaoBlackwellisedParticleUpdater(MultiModelParticleUpdater):
             The state posterior
         """
 
-        if hypothesis.measurement.measurement_model is None:
-            measurement_model = self.measurement_model
-        else:
-            measurement_model = hypothesis.measurement.measurement_model
+        measurement_model = self._check_measurement_model(
+            hypothesis.measurement.measurement_model)
 
         update = Update.from_state(
             hypothesis.prediction,
@@ -370,16 +421,17 @@ class RaoBlackwellisedParticleUpdater(MultiModelParticleUpdater):
         # Normalise the weights
         update.log_weight -= logsumexp(update.log_weight)
 
-        # Resample
+        # Resample, passing on random state to (unseeded) resampler and regulariser
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         resample_flag = True
         if self.resampler is not None:
-            resampled_state = self.resampler.resample(update)
+            resampled_state = self.resampler.resample(update, **random_kwargs)
             if resampled_state == update:
                 resample_flag = False
             update = resampled_state
 
         if self.regulariser is not None and resample_flag:
-            update = self.regulariser.regularise(update.parent, update)
+            update = self.regulariser.regularise(update.parent, update, **random_kwargs)
 
         return update
 
@@ -458,7 +510,7 @@ class BernoulliParticleUpdater(ParticleUpdater):
         doc="Number of particles describing the surviving distribution, which will be output from "
             "the update algorithm.")
 
-    def update(self, hypotheses, **kwargs):
+    def update(self, hypotheses, random_state=None, default_random_state=None, **kwargs):
         """Bernoulli Particle Filter update step
 
         Parameters
@@ -466,6 +518,13 @@ class BernoulliParticleUpdater(ParticleUpdater):
         hypotheses : :class:`~.MultipleHypothesis`
             Hypotheses containing the sequence of single hypotheses
             that contain the prediction and unassociated measurements.
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the :attr:`resampler` and :attr:`regulariser`, overriding
+            their seeds. Default `None` (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
+
         Returns
         -------
         : :class:`~.BernoulliParticleStateUpdate`
@@ -490,7 +549,7 @@ class BernoulliParticleUpdater(ParticleUpdater):
             log_detection_probability = self.get_log_detection_probability(prediction)
 
             for detection in detections:
-                measurement_model = detection.measurement_model or self.measurement_model
+                measurement_model = self._check_measurement_model(detection.measurement_model)
                 log_meas_likelihood.append(measurement_model.logpdf(detection, updated_state))
                 delta_part2.append(self._log_space_product(
                     log_detection_probability,
@@ -526,16 +585,17 @@ class BernoulliParticleUpdater(ParticleUpdater):
                 updated_state.log_weight = copy.copy(updated_state.log_weight)
             updated_state.log_weight -= logsumexp(updated_state.log_weight)
 
-        # Resampling
+        # Resampling, passing on random state to (unseeded) resampler and regulariser
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
         if self.resampler is not None:
             updated_state = self.resampler.resample(updated_state,
-                                                    self.nsurv_particles)
+                                                    self.nsurv_particles, **random_kwargs)
 
         if any(hypotheses):
             # Regularisation
             if self.regulariser is not None:
                 updated_state = self.regulariser.regularise(updated_state.parent,
-                                                            updated_state)
+                                                            updated_state, **random_kwargs)
 
         return updated_state
 
@@ -628,6 +688,7 @@ class SMCPHDUpdater(ParticleUpdater):
            confirm tracks in a multi-target environment,” in 2011 Jahrestagung der Gesellschaft
            fr Informatik, October 2011.
     """
+    measurement_model: MeasurementModel = Property(doc="measurement model")
     prob_detect: Probability = Property(
         default=Probability(0.85),
         doc="Target Detection Probability")
@@ -641,7 +702,7 @@ class SMCPHDUpdater(ParticleUpdater):
             "particles will continuously grow. Default is ``None``, which will output the same "
             "number of particles as the input prediction.")
 
-    def update(self, hypotheses, **kwargs):
+    def update(self, hypotheses, random_state=None, default_random_state=None, **kwargs):
         """ SMC-PHD update step
 
         Parameters
@@ -649,6 +710,12 @@ class SMCPHDUpdater(ParticleUpdater):
         hypotheses : :class:`~.MultipleHypothesis`
             A container of :class:`~SingleHypothesis` objects. All hypotheses are assumed to have
             the same prediction (and hence same timestamp).
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state passed to the :attr:`resampler`, overriding its seed. Default
+            `None` (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the updater is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -683,8 +750,9 @@ class SMCPHDUpdater(ParticleUpdater):
             # Normalise weights
             log_num_targets = logsumexp(log_post_weights)  # N_{k|k}
             updated_state.log_weight = log_post_weights - log_num_targets
-            # Resample
-            updated_state = self.resampler.resample(updated_state, num_samples)
+            # Resample, passing on random state to (unseeded) resampler
+            _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+            updated_state = self.resampler.resample(updated_state, num_samples, **random_kwargs)
             # De-normalise
             updated_state.log_weight += log_num_targets
 

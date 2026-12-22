@@ -10,6 +10,7 @@ from ..types.numeric import Probability
 from ..types.state import TaggedWeightedGaussianState
 from ..types.track import Track
 from ..updater import Updater
+from ..types.orderedset import OrderedSet
 
 
 class PointProcessMultiTargetTracker(_TrackerMixInNext, Tracker):
@@ -43,7 +44,7 @@ class PointProcessMultiTargetTracker(_TrackerMixInNext, Tracker):
 
     @property
     def tracks(self) -> set[Track]:
-        tracks = set()
+        tracks = OrderedSet()
         for track in self.target_tracks.values():
             tracks.add(track)
         return tracks

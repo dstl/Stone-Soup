@@ -7,6 +7,7 @@ from ..base import Property
 from ..buffered_generator import BufferedGenerator
 from ..models.measurement.linear import LinearGaussian
 from ..types.detection import GaussianDetection, Detection
+from ..types.orderedset import OrderedSet
 from ..types.track import Track
 
 
@@ -23,7 +24,7 @@ class Tracks2GaussianDetectionFeeder(DetectionFeeder):
     @BufferedGenerator.generator_method
     def data_gen(self):
         for time, tracks in self.reader:
-            detections = set()
+            detections = OrderedSet()
             for track in tracks:
                 if isinstance(track, Track):
                     dim = len(track.state.state_vector)
@@ -34,6 +35,7 @@ class Tracks2GaussianDetectionFeeder(DetectionFeeder):
                             track.state,
                             state_vector=track.mean,
                             covar=track.covar,
+                            timestamp=track.timestamp,
                             measurement_model=LinearGaussian(
                                 dim, list(range(dim)), np.asarray(track.covar)),
                             metadata=metadata,
@@ -92,4 +94,4 @@ class ReplayTrackFeeder(TrackFeeder):
                 current_track.states = track_states
                 current_track.metadatas = track_metadatas
             last_time = time
-            yield time, set(output_tracks.values())
+            yield time, OrderedSet(output_tracks.values())
