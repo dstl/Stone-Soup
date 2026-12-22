@@ -99,7 +99,10 @@ class ClearMotMetrics(MetricGenerator):
 
         unique_timestamps = sorted(manager.list_timestamps(generator=self))
 
-        for i, timestamp in enumerate(unique_timestamps):
+        # last track matched to each truth, kept while the truth is unmatched
+        last_matches: dict[str, str] = {}
+
+        for timestamp in unique_timestamps:
 
             matches_current = matches_at_time_lookup[timestamp]
 
@@ -123,12 +126,11 @@ class ClearMotMetrics(MetricGenerator):
             num_misses += len(unmatched_truth_ids)
             num_false_positives += len(unmatched_track_ids)
 
-            if i > 0:
-                # for number of mis-matches (i.e. track ID changes for a single truth track)
-                matches_prev = matches_at_time_lookup[unique_timestamps[i - 1]]
-                num_miss_matches_current = self._compute_number_of_miss_matches_from_match_sets(
-                    matches_prev, matches_current)
-                num_miss_matches += num_miss_matches_current
+            # for number of mis-matches (i.e. track ID changes for a single truth track),
+            # compared against the last track each truth was matched to, even if that was
+            # before a gap where the truth was not matched
+            num_miss_matches += self._compute_number_of_miss_matches_from_last_matches(
+                last_matches, matches_current)
 
         motp = (error_sum / num_associated_truth_timestamps) \
             if num_associated_truth_timestamps > 0 else float("inf")
@@ -176,24 +178,22 @@ class ClearMotMetrics(MetricGenerator):
                 matches_by_timestamp[timestamp].add(match_truth_track)
         return matches_by_timestamp
 
-    def _compute_number_of_miss_matches_from_match_sets(self,
-                                                        matches_prev: MatchSetAtTimestamp,
-                                                        matches_current: MatchSetAtTimestamp)\
-            -> int:
+    @staticmethod
+    def _compute_number_of_miss_matches_from_last_matches(
+            last_matches: dict[str, str], matches_current: MatchSetAtTimestamp) -> int:
+        """Count truths matched to a different track than the last one they were matched to.
+
+        As in [1], a mismatch is counted when a truth's match differs from its last
+        established match, including when the truth was unmatched in between (e.g. the
+        track was lost and the truth picked up again by a new track). `last_matches` is
+        updated in place with the current matches.
+        """
         num_miss_matches_current = 0
-
-        matched_truth_ids_prev = {match[0] for match in matches_prev}
-        matched_truth_ids_curr = {match[0] for match in matches_current}
-        truths_ids_at_both_timestamps = matched_truth_ids_prev & matched_truth_ids_curr
-
-        for truth_id in truths_ids_at_both_timestamps:
-            matched_track_id_prev = next(
-                match[1] for match in matches_prev if match[0] == truth_id)
-            matched_track_id_curr = next(
-                match[1] for match in matches_current if match[0] == truth_id)
-
-            if matched_track_id_prev != matched_track_id_curr:
+        for truth_id, track_id in matches_current:
+            last_track_id = last_matches.get(truth_id)
+            if last_track_id is not None and last_track_id != track_id:
                 num_miss_matches_current += 1
+            last_matches[truth_id] = track_id
         return num_miss_matches_current
 
     @staticmethod
