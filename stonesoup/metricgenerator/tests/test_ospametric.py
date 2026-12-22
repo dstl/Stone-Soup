@@ -811,3 +811,26 @@ def test_switching_loss(associations, expected_losses):
     for association, expected_loss in zip(associations, expected_losses):
         switching_loss.add_associations(association)
         assert switching_loss.loss() == expected_loss
+
+
+@pytest.mark.parametrize('with_unrelated_track', [False, True])
+def test_gospametric_switching_when_truth_loses_track(with_unrelated_track):
+    """A truth going from assigned to unassigned is a half switch, whether or not
+    some other, unrelated track exists at that time."""
+    switching_penalty = 2
+    generator = GOSPAMetric(c=10, p=1, switching_penalty=switching_penalty)
+
+    times = [datetime.datetime(2024, 1, 1) + datetime.timedelta(seconds=i) for i in range(2)]
+    truth = GroundTruthPath([GroundTruthState([[0.]], timestamp=time) for time in times])
+    tracks = {Track([State([[0.]], timestamp=times[0])])}  # track ends after first time
+    if with_unrelated_track:
+        # Far beyond the cut-off, so it can't be assigned to the truth
+        tracks.add(Track([State([[1000.]], timestamp=times[1])]))
+
+    manager = MultiManager([generator])
+    manager.add_data({'groundtruth_paths': {truth}, 'tracks': tracks})
+    first, second = generator.compute_metric(manager).value
+
+    assert first.value['switching'] == 0
+    assert second.value['switching'] == pytest.approx(0.5 * switching_penalty)
+    assert second.value['missed'] == pytest.approx(5)

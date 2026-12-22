@@ -342,13 +342,16 @@ class GOSPAMetric(MetricGenerator):
                         'false': 0}
         num_truth_states = len(truth_states)
         num_measured_states = len(measured_states)
-        truth_to_measured_assignment = []
+        unassigned_index = -1
+        # Every truth is unassigned unless the assignment below says otherwise. This matters
+        # when there are no measured states, so the switching term still sees the truths as
+        # going from assigned to unassigned.
+        truth_to_measured_assignment = np.full(num_truth_states, unassigned_index)
         cost_matrix = self.compute_cost_matrix(measured_states, truth_states)
         cost_matrix = cost_matrix.transpose()
 
         opt_cost = 0.0
         dummy_cost = (self.c ** self.p) / self.alpha
-        unassigned_index = -1
 
         if num_truth_states == 0:
             # When truth states are empty all measured states are false
