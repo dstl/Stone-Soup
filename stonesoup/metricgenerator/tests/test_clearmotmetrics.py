@@ -3,7 +3,7 @@ import pytest
 
 from ...measures import Euclidean
 from ...metricgenerator.manager import MultiManager
-from ...types.association import AssociationSet, TimeRangeAssociation
+from ...types.association import AssociationSet, SingleTimeAssociation, TimeRangeAssociation
 from ...types.metric import TimeRangeMetric
 from ...types.time import TimeRange
 from ...types.track import Track
@@ -150,6 +150,42 @@ def test_clearmot_with_false_positives_and_miss_matches(trial_truths, trial_trac
     num_misses = len(trial_truths[1])  # GT-1 was not associated at all
 
     expected_mota = 1.0 - (num_false_positives + num_miss_matches + num_misses)/num_gt_samples
+    assert mota == pytest.approx(expected_mota)
+
+
+def test_clearmot_miss_match_after_gap(trial_truths, trial_tracks, trial_timestamps):
+    """Test a single truth track that is tracked by one track, missed for a timestep, and then
+    picked up by a different track. As the truth's match changes from its last established one,
+    this counts as an ID-mismatch, even though the truth was unmatched in between.
+    """
+    trial_manager = MultiManager()
+
+    track_part_a = Track(states=trial_tracks[0][:trial_timestamps[2]],
+                         id=trial_tracks[0].id + "-a")  # states at timestamps 0 and 1
+    track_part_b = Track(states=trial_tracks[0][trial_timestamps[3]:],
+                         id=trial_tracks[0].id + "-b")  # state at timestamp 3
+
+    trial_manager.add_data({'groundtruth_paths': trial_truths[:1],
+                            'tracks': {track_part_a, track_part_b}})
+
+    trial_associations = AssociationSet({
+        TimeRangeAssociation(objects={trial_truths[0], track_part_a},
+                             time_range=TimeRange(trial_timestamps[0], trial_timestamps[1])),
+        SingleTimeAssociation(objects={trial_truths[0], track_part_b},
+                              timestamp=trial_timestamps[3]),
+    })
+    trial_manager.association_set = trial_associations
+
+    clearmot_generator = ClearMotMetrics(distance_measure=Euclidean((0, 2)))
+    trial_manager.generators = [clearmot_generator]
+
+    metrics = clearmot_generator.compute_metric(trial_manager)
+    mota = metrics[1].value
+
+    num_gt_samples = len(trial_truths[0])
+    num_misses = 1  # truth not matched at timestamp 2
+    num_miss_matches = 1  # truth picked up by a different track at timestamp 3
+    expected_mota = 1.0 - (num_misses + num_miss_matches)/num_gt_samples
     assert mota == pytest.approx(expected_mota)
 
 
