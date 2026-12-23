@@ -264,13 +264,10 @@ class Intervals(Type):
         return self._iter(reverse=True)
 
     def __eq__(self, other):
-        if len(self) == 0:
-            return len(other) == 0
         if isinstance(other, Interval):
             other = Intervals(other)
 
-        return isinstance(other, Intervals) and all(
-            any(int1 == int2 for int2 in other) for int1 in self)
+        return isinstance(other, Intervals) and list(self) == list(other)
 
     def __and__(self, other):
         """Set-like intersection"""
