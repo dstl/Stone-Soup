@@ -31,6 +31,8 @@ class EnsemblePredictor(KalmanPredictor):
         timestamp: :class:`datetime.datetime`, optional
             A timestamp signifying when the prediction is performed
             (the default is `None`)
+        **kwargs : various, optional
+            Passed to the transition model, e.g. ``random_state`` (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -42,7 +44,7 @@ class EnsemblePredictor(KalmanPredictor):
         time_interval = self._predict_over_interval(prior, timestamp)
         # This block of code propagates each column through the transition model.
         pred_ensemble = self.transition_model.function(
-            prior, noise=True, time_interval=time_interval)
+            prior, noise=True, time_interval=time_interval, **kwargs)
 
         return Prediction.from_state(prior, pred_ensemble, timestamp=timestamp,
                                      transition_model=self.transition_model, prior=prior)

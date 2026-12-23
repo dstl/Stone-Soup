@@ -11,6 +11,7 @@ from stonesoup.types.state import ParticleState
 from stonesoup.types.track import Track
 from stonesoup.types.update import Update
 from stonesoup.updater.particle import SMCPHDUpdater
+from stonesoup.types.orderedset import OrderedSet
 
 
 class SMCPHDInitiator(ParticleInitiator):
@@ -60,10 +61,11 @@ class SMCPHDInitiator(ParticleInitiator):
         self._hypothesiser = SimpleHypothesiser(self.predictor)
 
     def initiate(self, detections, timestamp, **kwargs):
-        tracks = set()
+        tracks = OrderedSet()
 
         # Hypothesise
-        hypotheses = self._hypothesiser.hypothesise(self._state, detections, timestamp)
+        hypotheses = self._hypothesiser.hypothesise(
+            self._state, detections, timestamp, **kwargs)
 
         # Sort hypotheses, so that missed detection is always first
         hypotheses.single_hypotheses.sort(key=bool)
@@ -93,7 +95,7 @@ class SMCPHDInitiator(ParticleInitiator):
             state.log_weight = log_weights_per_hyp[:, idx] - log_intensity_per_hyp[idx]
 
             # Resample particles
-            state = self.resampler.resample(state, self.num_track_samples)
+            state = self.resampler.resample(state, self.num_track_samples, **kwargs)
 
             # Create track
             tracks.add(Track([state]))

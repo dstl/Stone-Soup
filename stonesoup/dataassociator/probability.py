@@ -211,7 +211,7 @@ class JPDAwithLBP(JPDA):
 
         # Calculate MultipleHypothesis for each Track over all available Detections
         hypotheses = {
-            track: self.hypothesiser.hypothesise(track, detections, timestamp)
+            track: self.hypothesiser.hypothesise(track, detections, timestamp, **kwargs)
             for track in tracks}
 
         if not hypotheses or not detections:  # No tracks or no detections

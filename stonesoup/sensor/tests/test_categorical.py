@@ -49,3 +49,16 @@ def test_hmm_sensor():
 
             if noise:
                 assert np.count_nonzero(detection.state_vector) == 1  # basis vector
+
+
+def test_hmm_sensor_seeding():
+    from ...tests.seeding import check_seeding
+    model = MarkovianMeasurementModel(np.array([[0.4, 0.3], [0.3, 0.4], [0.3, 0.3]]))
+    truth = CategoricalGroundTruthState([0.5, 0.5], timestamp=datetime(2026, 1, 1))
+
+    def call(sensor, random_state):
+        # Single random state, so repeated calls continue rather than restart
+        return [next(iter(sensor.measure({truth}, random_state=random_state))).state_vector
+                for _ in range(20)]
+
+    check_seeding(lambda seed: HMMSensor(model, seed=seed), call)

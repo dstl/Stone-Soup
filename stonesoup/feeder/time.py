@@ -4,6 +4,7 @@ from warnings import warn
 
 from ..base import Property
 from ..buffered_generator import BufferedGenerator
+from ..types.orderedset import OrderedSet
 from .base import DetectionFeeder, GroundTruthFeeder
 
 
@@ -54,7 +55,7 @@ class TimeSyncFeeder(DetectionFeeder, GroundTruthFeeder):
     def data_gen(self):
         data_iter = iter(self.reader)
         prev_time, states = next(data_iter)
-        data_buffer = set(states)
+        data_buffer = OrderedSet(states)
 
         prev_time -= self.time_window
 
@@ -67,9 +68,9 @@ class TimeSyncFeeder(DetectionFeeder, GroundTruthFeeder):
                 prev_time += self.time_window
                 while time > prev_time + self.time_window:
                     prev_time += self.time_window
-                    yield prev_time, set()
+                    yield prev_time, OrderedSet()
 
-                data_buffer = set(states)
+                data_buffer = OrderedSet(states)
             else:
                 data_buffer.update(states)
 

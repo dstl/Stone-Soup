@@ -8,9 +8,11 @@ from ..dataassociator import DataAssociator
 from ..deleter import Deleter
 from ..models.base import LinearModel, ReversibleModel
 from ..models.measurement import MeasurementModel
+from ..random import RandomMixIn
 from ..types.hypothesis import SingleHypothesis
 from ..types.mixture import GaussianMixture
 from ..types.numeric import Probability
+from ..types.orderedset import OrderedSet
 from ..types.state import State, GaussianState, ParticleState, TaggedWeightedGaussianState, \
     ASDGaussianState, EnsembleState
 from ..types.track import Track
@@ -57,7 +59,7 @@ class SinglePointInitiator(GaussianInitiator):
             A list of new tracks with an initial :class:`~.GaussianState`
         """
 
-        tracks = set()
+        tracks = OrderedSet()
         for detection in detections:
             measurement_prediction = self.updater.predict_measurement(
                 self.prior_state, detection.measurement_model)
@@ -94,7 +96,7 @@ class SinglePointMeasurementInitiator(SinglePointInitiator):
             A list of new tracks with an initial :class:`~.GaussianState`
         """
 
-        tracks = set()
+        tracks = OrderedSet()
         for detection in detections:
             if detection.measurement_model is not None:
                 measurement_model = detection.measurement_model
@@ -174,7 +176,7 @@ class SimpleMeasurementInitiator(GaussianInitiator):
                 "diag_load value can't be less than 0.0")
 
     def initiate(self, detections, timestamp, **kwargs):
-        tracks = set()
+        tracks = OrderedSet()
 
         for detection in detections:
             if detection.measurement_model is not None:
@@ -271,26 +273,27 @@ class MultiMeasurementInitiator(GaussianInitiator):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.holding_tracks = set()
+        self.holding_tracks = OrderedSet()
         if self.initiator is None:
             self.initiator = SimpleMeasurementInitiator(self.prior_state, self.measurement_model)
 
     def initiate(self, detections, timestamp, **kwargs):
-        sure_tracks = set()
+        sure_tracks = OrderedSet()
 
         associated_detections = set()
 
         if self.skip_non_reversible:
-            detections = {det for det in detections
-                          if isinstance(det.measurement_model, (ReversibleModel, LinearModel))}
+            detections = OrderedSet(
+                det for det in detections
+                if isinstance(det.measurement_model, (ReversibleModel, LinearModel)))
 
         if self.holding_tracks:
             associations = self.data_associator.associate(
-                self.holding_tracks, detections, timestamp)
+                self.holding_tracks, detections, timestamp, **kwargs)
 
             for track, hypothesis in associations.items():
                 if hypothesis:
-                    state_post = self.updater.update(hypothesis)
+                    state_post = self.updater.update(hypothesis, **kwargs)
                     track.append(state_post)
                     associated_detections.add(hypothesis.measurement)
                 else:
@@ -304,7 +307,7 @@ class MultiMeasurementInitiator(GaussianInitiator):
             self.holding_tracks -= self.deleter.delete_tracks(self.holding_tracks)
 
         self.holding_tracks |= self.initiator.initiate(
-            detections - associated_detections, timestamp)
+            detections - associated_detections, timestamp, **kwargs)
 
         return sure_tracks
 
@@ -322,7 +325,7 @@ class NoHistoryMultiMeasurementInitiator(MultiMeasurementInitiator):
                 for track in tracks}
 
 
-class GaussianParticleInitiator(ParticleInitiator):
+class GaussianParticleInitiator(RandomMixIn, ParticleInitiator):
     """Gaussian Particle Initiator class
 
     Utilising Gaussian Initiator, sample from the resultant track's state
@@ -353,6 +356,7 @@ class GaussianParticleInitiator(ParticleInitiator):
         self.prior_state = ParticleState.from_gaussian_state(
             state,
             self.number_particles,
+            random_state=self._get_random_state(),
             weight=[self.weight]*self.number_particles,
             fixed_covar=self.initiator.prior_state.covar if self.use_fixed_covar else None
         )
@@ -361,7 +365,8 @@ class GaussianParticleInitiator(ParticleInitiator):
     def weight(self):
         return Probability(1 / self.number_particles)
 
-    def initiate(self, detections, timestamp, **kwargs):
+    def initiate(self, detections, timestamp, random_state=None, default_random_state=None,
+                 **kwargs):
         """Initiates tracks given unassociated measurements
 
         Parameters
@@ -370,13 +375,20 @@ class GaussianParticleInitiator(ParticleInitiator):
             A list of unassociated detections
         timestamp: datetime.datetime
             Current timestamp
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
+            where the initiator's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the initiator is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : set of :class:`~.Track`
             A list of new tracks with a initial :class:`~.ParticleState`
         """
-        tracks = self.initiator.initiate(detections, timestamp, **kwargs)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        tracks = self.initiator.initiate(detections, timestamp, **random_kwargs, **kwargs)
 
         for track in tracks:
             gaussian_state = GaussianState(track.state_vector,
@@ -385,6 +397,7 @@ class GaussianParticleInitiator(ParticleInitiator):
             track[-1] = ParticleStateUpdate.from_gaussian_state(
                 gaussian_state,
                 self.number_particles,
+                random_state=rng,
                 hypothesis=track.hypothesis,
                 weight=[self.weight]*self.number_particles,
                 fixed_covar=track.covar if self.use_fixed_covar else None)
@@ -518,7 +531,7 @@ class ASDGaussianInitiator(GaussianInitiator):
         return tracks
 
 
-class EnsembleInitiator(GaussianInitiator):
+class EnsembleInitiator(RandomMixIn, GaussianInitiator):
     """Ensemble State Initiator class
 
     Utilising Gaussian Initiator, sample from the resultant track's state
@@ -543,9 +556,11 @@ class EnsembleInitiator(GaussianInitiator):
         except AttributeError:
             raise AttributeError("No prior state")
 
-        self.prior_state = EnsembleState.from_gaussian_state(state, self.ensemble_size)
+        self.prior_state = EnsembleState.from_gaussian_state(
+            state, self.ensemble_size, random_state=self._get_random_state())
 
-    def initiate(self, detections, timestamp, **kwargs):
+    def initiate(self, detections, timestamp, random_state=None, default_random_state=None,
+                 **kwargs):
         """Initiates tracks given unassociated measurements
 
         Parameters
@@ -554,13 +569,20 @@ class EnsembleInitiator(GaussianInitiator):
             A list of unassociated detections
         timestamp: datetime.datetime
             Current timestamp
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used to sample states, and passed to :attr:`initiator`. Default `None`,
+            where the initiator's own random state is used (see :mod:`stonesoup.random`).
+        default_random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used if the initiator is unseeded, typically that of the component
+            using it (see :mod:`stonesoup.random`).
 
         Returns
         -------
         : set of :class:`~.Track`
             A list of new tracks with an initial :class:`~.EnsembleState`
         """
-        tracks = self.initiator.initiate(detections, timestamp, **kwargs)
+        rng, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
+        tracks = self.initiator.initiate(detections, timestamp, **random_kwargs, **kwargs)
 
         for track in tracks:
             gaussian_state = GaussianState(track.state_vector,
@@ -570,6 +592,7 @@ class EnsembleInitiator(GaussianInitiator):
             track[-1] = EnsembleStateUpdate.from_gaussian_state(
                 gaussian_state,
                 self.ensemble_size,
+                random_state=rng,
                 hypothesis=track.hypothesis)
 
         return tracks

@@ -146,3 +146,32 @@ def test_composite(predictor, updater, dummy_category_predictor, dummy_category_
 
     # Test len
     assert len(hypothesiser) == 4
+
+
+def test_composite_passes_kwargs(predictor, updater):
+    from unittest import mock
+    sub_hypothesisers = [
+        PDAHypothesiser(predictor, updater, clutter_spatial_density=1.2e-2, prob_detect=0.9,
+                        prob_gate=0.99, include_all=True)
+        for _ in range(2)]
+    hypothesiser = CompositeHypothesiser(sub_hypothesisers=sub_hypothesisers)
+
+    then = datetime.datetime(2026, 1, 1)
+    now = then + datetime.timedelta(seconds=5)
+    track = Track([CompositeState([GaussianState([0, 1, 0, 1], 0.1 * np.eye(4)),
+                                   GaussianState([3, 4, 5], 0.2 * np.eye(3))],
+                                  default_timestamp=then)])
+    detection = CompositeDetection([Detection([3, 3, 3, 3], timestamp=now),
+                                    Detection([2, 4, 6], timestamp=now)],
+                                   mapping=[0, 1])
+    random_state = np.random.RandomState(1)
+
+    with mock.patch.object(sub_hypothesisers[0], 'hypothesise',
+                           wraps=sub_hypothesisers[0].hypothesise) as hypothesise0, \
+            mock.patch.object(sub_hypothesisers[1], 'hypothesise',
+                              wraps=sub_hypothesisers[1].hypothesise) as hypothesise1:
+        hypothesiser.hypothesise(track, {detection}, now, random_state=random_state)
+    # e.g. so random state reaches the sub-hypothesisers' predictors and updaters
+    for hypothesise in (hypothesise0, hypothesise1):
+        hypothesise.assert_called_once()
+        assert hypothesise.call_args.kwargs.get('random_state') is random_state

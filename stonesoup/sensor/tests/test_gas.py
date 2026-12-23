@@ -6,6 +6,7 @@ from scipy.stats import norm
 
 from ..gas import GasIntensitySensor
 from ...types.groundtruth import GroundTruthState
+from ...types.array import StateVector
 from ...types.detection import TrueDetection
 
 
@@ -108,3 +109,20 @@ def test_gas(position, missed_detection_probability, sensing_threshold, min_nois
     eval_meas[:, rng.uniform() > (1 - sensor.missed_detection_probability)] = 0
 
     assert np.equal(measurement.state_vector, eval_meas)
+
+
+def test_gas_sensor_seeding():
+    from ...tests.seeding import check_seeding
+    truth = GroundTruthState(
+        [30, 40, 1, 5, 4, np.radians(90), 1, 8], timestamp=datetime(2026, 1, 1))
+
+    def call(sensor, random_state):
+        # Single random state across calls (rather than new one from integer each call)
+        return [[detection.state_vector
+                 for detection in sensor.measure({truth}, random_state=random_state)]
+                for _ in range(20)]
+
+    # Sensor's (generated) measurement model unseeded, so its noise and missed detections must
+    # be driven by the sensor's random state
+    check_seeding(
+        lambda seed: GasIntensitySensor(position=StateVector([30, 35, 0]), seed=seed), call)

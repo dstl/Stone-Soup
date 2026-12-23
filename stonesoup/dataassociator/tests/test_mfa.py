@@ -45,7 +45,8 @@ def generate_detections(tracks, timestamp, predictor, measurement_model, n=2):
 
 @pytest.fixture(scope='function', params=[2, 3, 6])
 def data_associator(request, probability_hypothesiser):
-    # Hypothesiser and Data Associator
+    # Hypothesiser and Data Associator; MFA needs unnormalised hypothesis weights
+    probability_hypothesiser.normalise = False
     hypothesiser = MFAHypothesiser(probability_hypothesiser)
 
     return MFADataAssociator(hypothesiser, slide_window=request.param)

@@ -73,7 +73,7 @@ from stonesoup.types.groundtruth import GroundTruthPath, GroundTruthState
 # %%
 # Generate ground truth
 # ^^^^^^^^^^^^^^^^^^^^^
-from ordered_set import OrderedSet
+from stonesoup.types.orderedset import OrderedSet
 
 np.random.seed(1991)
 

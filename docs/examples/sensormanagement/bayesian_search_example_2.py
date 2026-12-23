@@ -31,11 +31,9 @@ can be found `here <https://doi.org/10.1117/12.3012763>`_.
 import copy
 from datetime import datetime, timedelta
 import numpy as np
-import random
 
-# use fixed seed for random number generators
+# use fixed seed for random number generator
 np.random.seed(123)
-random.seed(123)
 
 start_time = datetime(2025, 5, 9, 14, 15)
 timesteps = [start_time + timedelta(seconds=k) for k in range(0, 12)]
@@ -66,7 +64,7 @@ platform = Platform(
     movement_controller=NStepDirectionalGridMovable(states=[initial_state],
                                                     position_mapping=(0, 1),
                                                     n_steps=1,
-                                                    step_size=3,
+                                                    resolution=3,
                                                     action_mapping=(0, 1),
                                                     ))
 

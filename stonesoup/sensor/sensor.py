@@ -1,7 +1,6 @@
 from abc import abstractmethod, ABC
 from collections.abc import Sequence
-from functools import lru_cache
-from typing import Union, Optional, TYPE_CHECKING
+from typing import Union, TYPE_CHECKING
 
 try:
     from shapely import STRtree
@@ -16,8 +15,10 @@ from .base import PlatformMountable
 from ..sensormanager.action import Actionable
 from ..base import Property
 from ..models.clutter.clutter import ClutterModel
-from ..types.detection import TrueDetection, Detection
+from ..random import RandomMixIn
+from ..types.detection import TrueDetection, Detection, Clutter
 from ..types.groundtruth import GroundTruthState
+from ..types.orderedset import OrderedSet
 from ..types.state import ParticleState, State, StateVector
 
 if TYPE_CHECKING:
@@ -87,38 +88,32 @@ class Sensor(PlatformMountable, Actionable):
         raise NotImplementedError
 
 
-class SimpleSensor(Sensor, ABC):
+class SimpleSensor(RandomMixIn, Sensor, ABC):
 
-    seed: Optional[int] = Property(default=None, doc="Seed for random number generation")
     clutter_model: ClutterModel = Property(
         default=None,
         doc="An optional clutter generator that adds a set of simulated "
             ":class:`Clutter` objects to the measurements at each time step. "
             "The clutter is simulated according to the provided distribution.")
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-        self.random_state = np.random.RandomState(self.seed) if self.seed is not None else None
-
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
-                random_state=None, **kwargs) -> set[TrueDetection]:
+                random_state=None, default_random_state=None, **kwargs) -> set[Detection]:
 
         measurement_model = self.measurement_model
+        # Sensor's random state passed on to measurement and clutter models (see stonesoup.random)
+        _, random_kwargs = self._get_random_kwargs(random_state, default_random_state)
 
         detectable_ground_truths = [truth for truth in ground_truths
                                     if self.is_detectable(truth, measurement_model)]
 
         if noise is True:
-            random_state = random_state if random_state is not None else self.random_state
             if len(detectable_ground_truths) > 1:
                 noise_vectors_iter = iter(measurement_model.rvs(len(detectable_ground_truths),
-                                                                random_state=random_state,
-                                                                **kwargs))
+                                                                **random_kwargs, **kwargs))
             else:
-                noise_vectors_iter = iter([measurement_model.rvs(random_state=random_state,
-                                                                 **kwargs)])
+                noise_vectors_iter = iter([measurement_model.rvs(**random_kwargs, **kwargs)])
 
-        detections = set()
+        detections = OrderedSet()
         for truth in detectable_ground_truths:
             measurement_vector = measurement_model.function(truth, noise=False, **kwargs)
 
@@ -138,20 +133,20 @@ class SimpleSensor(Sensor, ABC):
 
         # Generate clutter at this time step
         if self.clutter_model is not None:
-            self.clutter_model.measurement_model = measurement_model
-            clutter = self.clutter_model.function(ground_truths)
+            clutter = self.clutter_model.function(ground_truths, **random_kwargs)
             detectable_clutter = [cltr for cltr in clutter
-                                  if self.is_clutter_detectable(cltr)]
-            detections = set.union(detections, detectable_clutter)
+                                  if self.is_detectable(cltr, measurement_model)]
+            for clutter in detectable_clutter:
+                measurement_vector = measurement_model.function(clutter)
+                detection = Clutter(state_vector=measurement_vector,
+                                    timestamp=clutter.timestamp,
+                                    measurement_model=measurement_model)
+                detections.add(detection)
 
         return detections
 
     @abstractmethod
     def is_detectable(self, state: GroundTruthState, measurement_model=None) -> bool:
-        raise NotImplementedError
-
-    @abstractmethod
-    def is_clutter_detectable(self, state: Detection) -> bool:
         raise NotImplementedError
 
     def is_visible(self, state: State) -> bool:
@@ -180,7 +175,7 @@ class SensorSuite(Sensor):
         Append additional metadata to each sensor's set of detections. Which keys are appended is
         dictated by :attr:`attributes_inform`."""
 
-        all_detections = set()
+        all_detections = OrderedSet()
 
         for sensor in self.sensors:
 
@@ -213,66 +208,68 @@ class VisibilityInformed2DSensor(SimpleSensor):
     # TODO: Establish the suitable number of obstacles to use when
     # switching between STR Tree and ray casting.
 
-    obstacles: set['Obstacle'] = Property(default=None,
+    obstacles: set['Obstacle'] = Property(default_factory=set,
                                           doc="Set of :class:`~.Obstacle` type "
                                               "platforms that represent obstacles in the "
-                                              "environment")
+                                              "environment. To add or remove obstacles "
+                                              "after initialisation, assign a new set (e.g. "
+                                              "``sensor.obstacles = sensor.obstacles | "
+                                              "{obstacle}``); modifying the set in place "
+                                              "will not be detected.")
 
     moving_obstacle_flag: bool = Property(default=False,
                                           doc="Boolean flag indicating if obstacles are mobile")
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
+        self._update_obstacle_cache()
 
-        if self.obstacles is None:
-            self.obstacles = set()
+    @obstacles.setter
+    def obstacles(self, value):
+        if value is None:
+            value = set()
+        self._property_obstacles = value
+        # Caches derived from the obstacles are rebuilt on next use
+        self._obstacle_cache_valid = False
 
-        self._str_tree_is_visible_trigger = has_shapely and len(self.obstacles) > 100
+    def _update_obstacle_cache(self):
+        # Rebuilds caches derived from the obstacles if :attr:`obstacles` has
+        # been assigned since they were last built.
+        if self._obstacle_cache_valid:
+            return
+
+        # Obstacles are stored in a fixed order, so indices into the caches
+        # below stay consistent with each other
+        obstacles = tuple(self.obstacles)
+        self._obstacles_snapshot = obstacles
+        self._obstacle_cache_valid = True
+        self._str_tree_is_visible_trigger = has_shapely and len(obstacles) > 100
         self._cached_obstacle_tree = None
-
-        self._relevant_obs = []
-        self._relevant_obs_idx = []
-
-        self._all_verts = [obstacle.vertices for obstacle in self.obstacles]
-        self._all_rel_edges = [obstacle.relative_edges for obstacle in self.obstacles]
-
-    @lru_cache(maxsize=None)
-    def _position_cache(self):
-        # Cache for position allows for vertices and relative edges to be
-        # calculated only when necessary. Maxsize set to unlimited as it
-        # is cleared before assigning a new value
-        return self.position
+        self._all_verts = [obstacle.vertices for obstacle in obstacles]
+        self._all_rel_edges = [obstacle.relative_edges for obstacle in obstacles]
 
     @property
     def _relevant_obstacles(self):
-        self._get_relevant_obstacles()
-        # return self._relevant_obs
-        return self._relevant_obs_idx
-
-    def _get_relevant_obstacles(self):
-
         if self.moving_obstacle_flag:
             # Call vertices for each obstacle to update self._all_verts and self._all_rel_edges
-            _ = [obstacle.vertices for obstacle in self.obstacles]
+            _ = [obstacle.vertices for obstacle in self._obstacles_snapshot]
 
-        if self.max_range < np.inf and (np.any(self._position_cache() != self.position) or
-                                        not self._relevant_obs):
-
-            self._position_cache.cache_clear()
-            self._relevant_obs_idx = \
+        # Relevant obstacles depend on the obstacles' positions as well as
+        # the sensor's, so they are recalculated on each call
+        if self.max_range < np.inf:
+            return \
                 np.where([np.any(np.sqrt(
                                          np.sum((vertices[0:2, :]-self.position[0:2])**2, axis=0))
                                  < self.max_range)
                          for vertices in self._all_verts])[0].astype(int)
         else:
-            self._relevant_obs_idx = \
-                np.linspace(0, len(self.obstacles)-1, len(self.obstacles)).astype(int)
+            return np.arange(len(self._obstacles_snapshot))
 
     @property
     def _obstacle_tree(self):
         if self.moving_obstacle_flag or self._cached_obstacle_tree is None:
             self._cached_obstacle_tree = \
-                STRtree([Polygon(obstacle.vertices.T) for obstacle in self.obstacles])
+                STRtree([Polygon(obstacle.vertices.T) for obstacle in self._obstacles_snapshot])
         return self._cached_obstacle_tree
 
     def measure(self, ground_truths: set[GroundTruthState], noise: Union[np.ndarray, bool] = True,
@@ -312,6 +309,8 @@ class VisibilityInformed2DSensor(SimpleSensor):
 
         if not self.obstacles:
             return np.full(nstates, True)
+
+        self._update_obstacle_cache()
 
         if self._str_tree_is_visible_trigger:
 
@@ -375,6 +374,8 @@ class VisibilityInformed2DSensor(SimpleSensor):
         in_obstacles = np.full((nstates), False)
         if not self.obstacles:
             return in_obstacles
+
+        self._update_obstacle_cache()
 
         if self._str_tree_is_visible_trigger:
 

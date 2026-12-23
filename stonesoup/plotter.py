@@ -1,9 +1,9 @@
 import warnings
 from abc import ABC, abstractmethod
-from collections.abc import Collection, Iterable
+from collections.abc import Collection, Iterable, Set as AbstractSet
 from datetime import datetime, timedelta
 from enum import IntEnum
-from itertools import chain
+from itertools import chain, repeat
 from typing import Optional, Union
 
 import numpy as np
@@ -13,7 +13,7 @@ from matplotlib.legend_handler import HandlerPatch
 from matplotlib.lines import Line2D
 from matplotlib.patches import Ellipse, Patch, Polygon
 from scipy.special import ellipeinc
-from scipy.stats import kde
+from scipy.stats import kde, multivariate_normal
 try:
     from plotly import colors
 except ImportError:
@@ -29,6 +29,7 @@ from .types import detection
 from .types.array import StateVector
 from .types.groundtruth import GroundTruthPath
 from .types.metric import SingleTimeMetric
+from .types.mixture import GaussianMixture
 from .types.state import State, StateMutableSequence
 from .types.update import Update
 
@@ -39,12 +40,14 @@ class Dimension(IntEnum):
 
     Attributes
     ----------
+    ONE: int
+        Specifies 1D plotting (state against time) for Plotter object
     TWO: int
         Specifies 2D plotting for Plotter object
     THREE: int
         Specifies 3D plotting for Plotter object
     """
-    ONE = 1  # 1D plotting mode (plot state over time in Plotterly)
+    ONE = 1  # 1D plotting mode (plot state over time)
     TWO = 2  # 2D plotting mode (original plotter.py functionality)
     THREE = 3  # 3D plotting mode
 
@@ -153,14 +156,17 @@ class Plotter(_Plotter):
     A plotting class which is used to simplify the process of plotting ground truths,
     measurements, clutter and tracks. Tracks can be plotted with uncertainty ellipses or
     particles if required. Legends are automatically generated with each plot.
-    Three dimensional plots can be created using the optional dimension parameter.
+    One and three dimensional plots can be created using the optional dimension parameter.
+    One dimensional plots show a single state component against time.
 
     Parameters
     ----------
     dimension: enum \'Dimension\'
-        Optional parameter to specify 2D or 3D plotting. Default is 2D plotting.
-    plot_timeseries: bool
-        Specify whether data to be plotted is time series data. Default False
+        Optional parameter to specify 1D, 2D or 3D plotting. Default is 2D plotting.
+    fig: matplotlib.figure.Figure
+        Optional parameter to specify a premade figure
+    ax : matplotlib.axes.Axes
+        Optional parameter to specify a premade axis
     \\*\\*kwargs: dict
         Additional arguments to be passed to plot function. For example, figsize (Default is
         (10, 6)).
@@ -174,16 +180,22 @@ class Plotter(_Plotter):
     legend_dict: dict
         Dictionary of legend handles as :class:`matplotlib.legend_handler.HandlerBase`
         and labels as str
+
+    Notes
+    -----
+    When running scripts outside of a notebook, call :meth:`show` (or
+    ``matplotlib.pyplot.show()``) after plotting so the figure window appears
+    (see issue #739).
     """
 
     def __init__(self, dimension=Dimension.TWO, fig=None, ax=None, **kwargs):
-        if isinstance(dimension, type(Dimension.TWO)):
+        if isinstance(dimension, Dimension):
             self.dimension = dimension
         elif isinstance(dimension, int):
             self.dimension = Dimension(dimension)
         else:
-            raise TypeError("%s is an unsupported type for \'dimension\'; "
-                            "expected type %s" % (type(dimension), type(Dimension.TWO)))
+            raise TypeError(f"{type(dimension)} is an unsupported type for \'dimension\'; "
+                            "expected type {Dimension}")
         # Generate plot axes
         if fig is not None:
             self.fig = fig
@@ -192,26 +204,49 @@ class Plotter(_Plotter):
             figure_kwargs.update(kwargs)
             self.fig = plt.figure(**figure_kwargs)
 
-        if self.dimension is Dimension.TWO:  # 2D axes
+        if self.dimension is Dimension.ONE:  # 2D axes of state against time
+            if ax is not None:
+                self.ax = ax
+            else:
+                self.ax = self.fig.add_subplot(1, 1, 1)
+            self.ax.set_xlabel("Time")
+            self.ax.set_ylabel("$x$")
+        elif self.dimension is Dimension.TWO:  # 2D axes
             if ax is not None:
                 self.ax = ax
             else:
                 self.ax = self.fig.add_subplot(1, 1, 1)
             self.ax.axis('equal')
-        else:  # 3D axes
+            self.ax.set_xlabel("$x$")
+            self.ax.set_ylabel("$y$")
+        elif self.dimension is Dimension.THREE:  # 3D axes
             if ax is not None:
                 self.ax = ax
             else:
                 self.ax = self.fig.add_subplot(111, projection='3d')
             self.ax.axis('auto')
+            self.ax.set_xlabel("$x$")
+            self.ax.set_ylabel("$y$")
             self.ax.set_zlabel("$z$")
-        self.ax.set_xlabel("$x$")
-        self.ax.set_ylabel("$y$")
+        else:
+            raise NotImplementedError(f"{self.dimension} is not supported for this plotter")
 
         # Create empty dictionary for legend handles and labels - dict used to
         # prevent multiple entries with the same label from displaying on legend
         # This is new compared to plotter.py
         self.legend_dict = {}  # create an empty dictionary to hold legend entries
+
+    def show(self, *args, **kwargs):
+        """Display the figure.
+
+        Convenience wrapper around :func:`matplotlib.pyplot.show`. Useful when
+        running Stone Soup scripts from the command line or an IDE, where the
+        figure is otherwise not shown automatically (see issue #739).
+
+        Extra positional and keyword arguments are forwarded to
+        :func:`matplotlib.pyplot.show`.
+        """
+        return plt.show(*args, **kwargs)
 
     def plot_ground_truths(self, truths, mapping, label="Ground Truth", **kwargs):
         """Plots ground truth(s)
@@ -253,7 +288,12 @@ class Plotter(_Plotter):
 
         artists = []
         for truth in truths:
-            if self.dimension is Dimension.TWO:  # plots the ground truths in xy
+            if self.dimension is Dimension.ONE:  # plots the ground truths against time
+                artists.extend(
+                    self.ax.plot([state.timestamp for state in truth],
+                                 [state.state_vector[mapping[0]] for state in truth],
+                                 **truths_kwargs))
+            elif self.dimension is Dimension.TWO:  # plots the ground truths in xy
                 artists.extend(
                     self.ax.plot([state.state_vector[mapping[0]] for state in truth],
                                  [state.state_vector[mapping[1]] for state in truth],
@@ -328,7 +368,7 @@ class Plotter(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements
@@ -341,10 +381,10 @@ class Plotter(_Plotter):
 
         artists = []
         if plot_detections:
-            detection_array = np.array(list(plot_detections.values()))
-            # *detection_array.T unpacks detection_array by columns
-            # (same as passing in detection_array[:,0], detection_array[:,1], etc...)
-            artists.append(self.ax.scatter(*detection_array.T, **measurement_kwargs))
+            detection_array = self._measurement_plot_data(plot_detections)
+            # *detection_array unpacks detection_array by rows
+            # (same as passing in detection_array[0], detection_array[1], etc...)
+            artists.append(self.ax.scatter(*detection_array, **measurement_kwargs))
             measurements_handle = Line2D([], [], linestyle='', **measurement_kwargs)
 
             # Generate legend items for measurements
@@ -357,8 +397,8 @@ class Plotter(_Plotter):
         if plot_clutter:
             clutter_kwargs = kwargs.copy()
             clutter_kwargs.update(dict(marker='2'))
-            clutter_array = np.array(list(plot_clutter.values()))
-            artists.append(self.ax.scatter(*clutter_array.T, **clutter_kwargs))
+            clutter_array = self._measurement_plot_data(plot_clutter)
+            artists.append(self.ax.scatter(*clutter_array, **clutter_kwargs))
             clutter_handle = Line2D([], [], linestyle='', **clutter_kwargs)
 
             # Generate legend items for clutter
@@ -371,15 +411,25 @@ class Plotter(_Plotter):
                                           labels=self.legend_dict.keys()))
         return artists
 
+    def _measurement_plot_data(self, plot_measurements):
+        """Arrange converted measurements into a sequence of coordinate arrays to plot, with
+        timestamps as the first coordinate when plotting in 1D."""
+        measurement_array = np.array(list(plot_measurements.values())).T
+        if self.dimension is Dimension.ONE:
+            return [[measurement.timestamp for measurement in plot_measurements],
+                    measurement_array[0]]
+        return measurement_array
+
     def plot_tracks(self, tracks, mapping, uncertainty=False, particle=False, label="Tracks",
                     err_freq=1, same_color=False, uncertainty_alpha=0.2, **kwargs):
         """Plots track(s)
 
         Plots each track generated, generating a legend automatically. If ``uncertainty=True``
         and is being plotted in 2D, error ellipses are plotted. If being plotted in
-        3D, uncertainty bars are plotted every :attr:`err_freq` measurement, default
-        plots uncertainty bars at every track step. Tracks are plotted as solid
-        lines with point markers and default colors. Uncertainty bars are plotted
+        1D or 3D, uncertainty bars are plotted every :attr:`err_freq` measurement, default
+        plots uncertainty bars at every track step. In 1D these are vertical bars of one
+        standard deviation, in the same colour as the track. Tracks are plotted as solid
+        lines with point markers and default colors. In 3D, uncertainty bars are plotted
         with a default color which is the same for all tracks.
 
         Users can change linestyle, color and marker using keyword arguments. Uncertainty metrics
@@ -394,7 +444,8 @@ class Plotter(_Plotter):
             List of items specifying the mapping of the position
             components of the state space.
         uncertainty : bool
-            If True, function plots uncertainty ellipses or bars.
+            If True, function plots uncertainty: vertical error bars (1D), ellipses (2D),
+            or error bars (3D).
         particle : bool
             If True, function plots particles.
         label: str
@@ -444,6 +495,8 @@ class Plotter(_Plotter):
                 [(getattr(state, 'mean', state.state_vector)[mapping, :])
                  for state in track],
                 axis=1)
+            if self.dimension is Dimension.ONE:  # plot state against time
+                data = [np.array([state.timestamp for state in track]), data[0]]
 
             line = self.ax.plot(
                 *data,
@@ -452,7 +505,7 @@ class Plotter(_Plotter):
             artists.extend(line)
             if not_update_indexes:
                 artists.extend(self.ax.plot(
-                    *data[:, not_update_indexes],
+                    *[coords[not_update_indexes] for coords in data],
                     marker="o" if "marker" not in kwargs else kwargs['marker'],
                     linestyle='',
                     color=plt.getp(line[0], 'color')))
@@ -470,7 +523,27 @@ class Plotter(_Plotter):
                               marker=tracks_kwargs['marker'], color=tracks_kwargs['color'])
         self.legend_dict[label] = track_handle
         if uncertainty:
-            if self.dimension is Dimension.TWO:
+            if self.dimension is Dimension.ONE:
+                # Plot vertical error bars of one standard deviation on tracks
+                errorbar_handle = None
+                for track in tracks:
+                    HH = np.eye(track.ndim)[mapping[:1], :]  # Get position mapping matrix
+                    err_states = list(track)[::err_freq]  # plot the first one
+                    errorbar_handle = self.ax.errorbar(
+                        [state.timestamp for state in err_states],
+                        [float(state.mean[mapping[0]]) for state in err_states],
+                        yerr=[np.sqrt((HH @ state.covar @ HH.T)[0, 0])
+                              for state in err_states],
+                        fmt='none', capsize=3, ecolor=track_colors[track])
+                    artists.extend(errorbar_handle.get_children())
+
+                # Generate legend items for uncertainty error bars
+                if errorbar_handle is not None:
+                    self.legend_dict["Uncertainty"] = errorbar_handle
+                # Generate legend
+                artists.append(self.ax.legend(handles=self.legend_dict.values(),
+                                              labels=self.legend_dict.keys()))
+            elif self.dimension is Dimension.TWO:
                 # Plot uncertainty ellipses
                 for track in tracks:
                     HH = np.eye(track.ndim)[mapping, :]  # Get position mapping matrix
@@ -529,11 +602,15 @@ class Plotter(_Plotter):
                         check += 1
 
         if particle:
-            if self.dimension is Dimension.TWO:
+            if self.dimension in (Dimension.ONE, Dimension.TWO):
                 # Plot particles
                 for track in tracks:
                     for state in track:
-                        data = state.state_vector[mapping[:2], :]
+                        if self.dimension is Dimension.ONE:  # plot particles against time
+                            values = state.state_vector[mapping[0], :]
+                            data = [[state.timestamp] * len(values), values]
+                        else:
+                            data = state.state_vector[mapping[:2], :]
                         artists.extend(self.ax.plot(data[0], data[1], linestyle='', marker=".",
                                                     markersize=1, alpha=0.5))
 
@@ -567,7 +644,8 @@ class Plotter(_Plotter):
             Sensors to plot
         mapping: list
             List of items specifying the mapping of the position components of the
-            sensor's position. Default is either [0, 1] or [0, 1, 2] depending on `self.dimension`
+            sensor's position. Default is either [0, 1] or [0, 1, 2] depending on `self.dimension`.
+            Sensor plotting is not supported in 1D.
         label: str
             Label to apply to all sensors for legend.
         \\*\\*kwargs: dict
@@ -634,7 +712,7 @@ class Plotter(_Plotter):
         if not isinstance(obstacles, Collection):
             obstacles = {obstacles}
 
-        if self.dimension == 1 or self.dimension == 3:
+        if self.dimension in (Dimension.ONE, Dimension.THREE):
             raise NotImplementedError
 
         obstacle_kwargs = dict(linestyle='-', marker='.', color='grey')
@@ -686,16 +764,17 @@ class Plotter(_Plotter):
                            [state.state_vector[2] for state in ghosts],
                            linestyle="")
 
-    def plot_density(self, state_sequences: Collection[StateMutableSequence],
+    def plot_density(self, state_sequences: Union[Collection[StateMutableSequence],
+                                                  GaussianMixture],
                      index: Union[int, None] = -1,
                      mapping=(0, 2), n_bins=300, **kwargs):
         """
 
         Parameters
         ----------
-        state_sequences : a collection of :class:`~.StateMutableSequence`
-            Set of tracks which will be plotted. If not a set, and instead a single
-            :class:`~.Track` type, the argument is modified to be a set to allow for iteration.
+        state_sequences : a collection of :class:`~.StateMutableSequence` or
+            :class:`~.GaussianMixture`
+            State sequences or Gaussian mixture which will be plotted.
         index: int
             Which index of the StateMutableSequences should be plotted.
             Default value is '-1' which is the last state in the sequences.
@@ -709,28 +788,48 @@ class Plotter(_Plotter):
         """
         if len(state_sequences) == 0:
             raise ValueError("Skipping plotting density due to state_sequences being empty.")
-        if index is None:  # Plot all states in the sequence
-            x = np.array([a_state.state_vector[mapping[0]]
-                          for a_state_sequence in state_sequences
-                          for a_state in a_state_sequence])
-            y = np.array([a_state.state_vector[mapping[1]]
-                          for a_state_sequence in state_sequences
-                          for a_state in a_state_sequence])
-        else:  # Only plot one state out of the sequences
-            x = np.array([a_state_sequence.states[index].state_vector[mapping[0]]
-                          for a_state_sequence in state_sequences])
-            y = np.array([a_state_sequence.states[index].state_vector[mapping[1]]
-                          for a_state_sequence in state_sequences])
-        if np.allclose(x, y, atol=1e-10):
-            raise ValueError("Skipping plotting density due to x and y values are the same. "
-                             "This leads to a singular matrix in the kde function.")
-        # Evaluate a gaussian kde on a regular grid of n_bins x n_bins over data extents
-        k = kde.gaussian_kde([x, y])
-        xi, yi = np.mgrid[x.min():x.max():n_bins * 1j, y.min():y.max():n_bins * 1j]
-        zi = k(np.vstack([xi.flatten(), yi.flatten()]))
+
+        if isinstance(state_sequences, GaussianMixture):
+            mapping = list(mapping)
+            means = np.asarray([component.mean[mapping, 0]
+                                for component in state_sequences], dtype=np.float64)
+            covars = np.asarray([component.covar[np.ix_(mapping, mapping)]
+                                 for component in state_sequences], dtype=np.float64)
+            weights = np.asarray(state_sequences.weights, dtype=np.float64)
+            weights = weights / weights.sum()
+
+            std_devs = np.sqrt(np.diagonal(covars, axis1=1, axis2=2))
+            lower = np.min(means - 3 * std_devs, axis=0)
+            upper = np.max(means + 3 * std_devs, axis=0)
+            xi, yi = np.mgrid[lower[0]:upper[0]:n_bins * 1j,
+                              lower[1]:upper[1]:n_bins * 1j]
+            positions = np.dstack((xi, yi))
+            zi = sum(weight * multivariate_normal.pdf(
+                positions, mean=mean, cov=covar, allow_singular=True)
+                     for mean, covar, weight in zip(means, covars, weights))
+        else:
+            if index is None:  # Plot all states in the sequence
+                x = np.array([a_state.state_vector[mapping[0]]
+                              for a_state_sequence in state_sequences
+                              for a_state in a_state_sequence])
+                y = np.array([a_state.state_vector[mapping[1]]
+                              for a_state_sequence in state_sequences
+                              for a_state in a_state_sequence])
+            else:  # Only plot one state out of the sequences
+                x = np.array([a_state_sequence.states[index].state_vector[mapping[0]]
+                              for a_state_sequence in state_sequences])
+                y = np.array([a_state_sequence.states[index].state_vector[mapping[1]]
+                              for a_state_sequence in state_sequences])
+            if np.allclose(x, y, atol=1e-10):
+                raise ValueError("Skipping plotting density due to x and y values are the same. "
+                                 "This leads to a singular matrix in the kde function.")
+            # Evaluate a gaussian kde on a regular grid of n_bins x n_bins over data extents
+            k = kde.gaussian_kde([x, y])
+            xi, yi = np.mgrid[x.min():x.max():n_bins * 1j, y.min():y.max():n_bins * 1j]
+            zi = k(np.vstack([xi.flatten(), yi.flatten()])).reshape(xi.shape)
 
         # Make the plot
-        self.ax.pcolormesh(xi, yi, zi.reshape(xi.shape), shading='auto', **kwargs)
+        self.ax.pcolormesh(xi, yi, zi, shading='auto', **kwargs)
 
     # Ellipse legend patch (used in Tutorial 3)
     @staticmethod
@@ -798,7 +897,8 @@ class MetricPlotter(ABC):
         and generates legend(s) automatically. Metrics are plotted as lines with default colors.
 
         Users can change linestyle, color and marker or other features using keyword arguments.
-        Any changes will apply to all metrics.
+        Any changes will apply to all metrics, except when combining plots, where a list of colors
+        and/or a list of linestyles can be provided, which are applied to each metric in turn.
 
         Parameters
         ----------
@@ -814,6 +914,8 @@ class MetricPlotter(ABC):
             Plot metrics of same type on the same subplot. Default True.
         \\*\\*kwargs: dict
             Additional arguments to be passed to plot function. Default is ``linestyle="-"``.
+            When combining plots, ``color`` and ``linestyle`` can be a list, with an entry for
+            each metric.
 
         Returns
         -------
@@ -968,24 +1070,30 @@ class MetricPlotter(ABC):
             colour_map = metrics_kwargs['color']
             metrics_kwargs.pop('color')
 
+        # line styles for lines to be plotted: either a list, or a single style for all lines
+        # (note that a single style may be a tuple, e.g. a dash pattern)
+        linestyle = metrics_kwargs.pop('linestyle')
+
         for metric_type, axis in zip(list(metric_types), self.axes):
             artists = []
             legend_dict = {}
 
             colour_map_copy = iter(colour_map.copy())
+            linestyles = iter(linestyle) if isinstance(linestyle, list) else repeat(linestyle)
 
             for generator in metrics_to_plot.keys():
                 for metric in metrics_to_plot[generator].keys():
                     if metric == metric_type:
                         colour = next(colour_map_copy)
+                        line_style = next(linestyles)
                         metric_values = metrics_to_plot[generator][metric].value
                         artists.extend(axis.plot([_.timestamp for _ in metric_values],
                                                  [_.value for _ in metric_values],
                                                  color=colour,
+                                                 linestyle=line_style,
                                                  **metrics_kwargs))
 
-                        metric_handle = Line2D([], [], linestyle=metrics_kwargs['linestyle'],
-                                               color=colour)
+                        metric_handle = Line2D([], [], linestyle=line_style, color=colour)
                         legend_dict[generator] = metric_handle
 
             # Generate legend
@@ -1023,7 +1131,7 @@ class MetricPlotter(ABC):
         self.fig, axes = plt.subplots(number_of_subplots, figsize=(10, 6*number_of_subplots))
         self.fig.subplots_adjust(hspace=0.3)
 
-        # extract data for each plot and plot it
+        # extract data for each subplot and plot it
         all_metrics = {}
         for generator in metrics_to_plot.keys():
             for metric in list(metrics_to_plot[generator].keys()):
@@ -1083,7 +1191,8 @@ class Plotterly(_Plotter):
     A plotting class which is used to simplify the process of plotting ground truths,
     measurements, clutter and tracks. Tracks can be plotted with uncertainty ellipses or
     particles if required. Legends are automatically generated with each plot.
-    Three-dimensional plots can be created using the optional dimension parameter.
+    One and three dimensional plots can be created using the optional dimension parameter.
+    One dimensional plots show a single state component against time.
 
     Parameters
     ----------
@@ -1099,9 +1208,24 @@ class Plotterly(_Plotter):
     ----------
     fig: plotly.graph_objects.Figure
         Generated figure to display graphs.
+
+    Notes
+    -----
+    When running scripts outside of a notebook, call :meth:`show` (or
+    ``plotter.fig.show()``) after plotting so the figure appears. Returning
+    ``plotter.fig`` alone is enough in Jupyter, but not in many IDEs or when
+    running a ``.py`` file from the command line (see issue #739).
     """
     def __init__(self, dimension=Dimension.TWO, axis_labels=None, to_scale=True, **kwargs):
-        if dimension != Dimension.ONE:
+        if isinstance(dimension, Dimension):
+            self.dimension = dimension
+        elif isinstance(dimension, int):
+            self.dimension = Dimension(dimension)
+        else:
+            raise TypeError(f"{type(dimension)} is an unsupported type for \'dimension\'; "
+                            "expected type {Dimension}")
+
+        if dimension != 1:
             if not axis_labels:
                 axis_labels = ["x", "y"]
         else:
@@ -1112,9 +1236,6 @@ class Plotterly(_Plotter):
                 axis_labels = ["Time", "x"]
         if go is None:
             raise RuntimeError("Usage of Plotterly plotter requires installation of `plotly`")
-
-        self.dimension = Dimension(dimension)  # allows 1, 2, 3,
-        # Dimension(1), Dimension(2) or Dimension(3)
 
         from plotly import colors
         layout_kwargs = dict(
@@ -1148,6 +1269,19 @@ class Plotterly(_Plotter):
             raise ValueError("No indices provided in mapping.")
         elif len(mapping) != self.dimension:
             raise TypeError("Plotter dimension is not same as the mapping dimension.")
+
+    def show(self, *args, **kwargs):
+        """Display the figure.
+
+        Convenience wrapper around :meth:`plotly.graph_objects.Figure.show`.
+        Useful when running Stone Soup scripts from the command line or an IDE,
+        where returning ``plotter.fig`` alone does not open a viewer (see issue
+        #739).
+
+        Extra positional and keyword arguments are forwarded to
+        :meth:`plotly.graph_objects.Figure.show`.
+        """
+        return self.fig.show(*args, **kwargs)
 
     def plot_ground_truths(self, truths, mapping, label="Ground Truth", **kwargs):
         """Plots ground truth(s)
@@ -1267,7 +1401,7 @@ class Plotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = set(measurements)
@@ -1925,7 +2059,7 @@ class PolarPlotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = set(measurements)
@@ -2263,7 +2397,7 @@ class AnimationPlotter(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements
@@ -2896,7 +3030,7 @@ class AnimatedPlotterly(_Plotter):
         if not isinstance(measurements, Collection):
             measurements = {measurements}  # Make a set of length 1
 
-        if any(isinstance(item, set) for item in measurements):
+        if any(isinstance(item, AbstractSet) for item in measurements):
             measurements_set = chain.from_iterable(measurements)  # Flatten into one set
         else:
             measurements_set = measurements

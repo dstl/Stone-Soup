@@ -311,3 +311,18 @@ def test_schmidtkalman():
 
     assert np.allclose(update.mean, sk_update.mean)
     assert np.allclose(update.covar, sk_update.covar)
+
+
+def test_stochastic_integration_seeding():
+    from ...tests.seeding import check_seeding
+    from ...models.measurement.nonlinear import CartesianToBearingRange
+    timestamp = datetime.datetime(2026, 1, 1)
+    prediction = GaussianStatePrediction(
+        np.array([[10.], [1.], [5.], [1.]]), np.diag([1., 0.5, 1., 0.5]), timestamp=timestamp)
+    measurement_model = CartesianToBearingRange(4, (0, 2), np.diag([0.01, 1]))
+    measurement = Detection(np.array([[0.46], [11.]]), timestamp, measurement_model)
+
+    check_seeding(
+        lambda seed: StochasticIntegrationUpdater(SIorder=3, seed=seed),
+        lambda updater, random_state: updater.update(
+            SingleHypothesis(prediction, measurement), random_state=random_state).covar)

@@ -1,4 +1,3 @@
-import random
 import itertools as it
 from abc import abstractmethod, ABC
 from collections.abc import Callable
@@ -7,6 +6,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..base import Base, Property
+from ..random import RandomMixIn
+from ..types.orderedset import OrderedSet
 
 if TYPE_CHECKING:
     from ..sensor.sensor import Sensor
@@ -29,10 +30,14 @@ class SensorManager(Base, ABC):
 
     """
     sensors: set['Sensor'] = Property(
-        default_factory=set, doc="The sensor(s) which the sensor manager is managing.")
+        default_factory=OrderedSet,
+        doc="The sensor(s) which the sensor manager is managing. For reproducible results, "
+            "this should be an ordered set, e.g. :class:`~.OrderedSet`.")
 
     platforms: set['Platform'] = Property(
-        default_factory=set, doc="The platform(s) which the sensor manager is managing.")
+        default_factory=OrderedSet,
+        doc="The platform(s) which the sensor manager is managing. For reproducible results, "
+            "this should be an ordered set, e.g. :class:`~.OrderedSet`.")
 
     reward_function: Callable = Property(
         default=None, doc="A function or class designed to work out the reward associated with an "
@@ -40,7 +45,9 @@ class SensorManager(Base, ABC):
                           " This may also incorporate a notion of the "
                           "cost of making a measurement. The values returned may be scalar or "
                           "vector in the case of multi-objective optimisation. Metrics may be of "
-                          "any type and in any units.")
+                          "any type and in any units. It is passed keyword arguments, e.g. "
+                          "random state (see :mod:`stonesoup.random`), so should accept "
+                          "arbitrary keyword arguments (``**kwargs``).")
 
     take_sensors_from_platforms: bool = Property(
         default=True, doc="Whether to include sensors that are on the "
@@ -76,16 +83,12 @@ class SensorManager(Base, ABC):
         raise NotImplementedError
 
 
-class RandomSensorManager(SensorManager):
+class RandomSensorManager(RandomMixIn, SensorManager):
     """As the name suggests, a sensor manager which returns a random choice of action or actions
     from the list available. Its practical purpose is to serve as a baseline to test against.
-
     """
 
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, **kwargs)
-
-    def choose_actions(self, tracks, timestamp, nchoose=1, **kwargs):
+    def choose_actions(self, tracks, timestamp, nchoose=1, random_state=None, **kwargs):
         """Returns a randomly chosen [list of] action(s) from the action set for each sensor.
 
         Parameters
@@ -96,6 +99,9 @@ class RandomSensorManager(SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
+        random_state : :data:`~stonesoup.random.RandomStateType`, optional
+            Random state used to choose actions. Default `None`, where the sensor manager's own
+            random state is used (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -103,13 +109,15 @@ class RandomSensorManager(SensorManager):
             The pairs of :class:`~.Sensor`: [:class:`~.Action`] selected
         """
 
+        rng = self._get_random_state(random_state)
         configs = [dict() for _ in range(nchoose)]
         for config in configs:
             for actionable in self.actionables:
                 action_generators = actionable.actions(timestamp)
                 chosen_actions = []
                 for action_gen in action_generators:
-                    chosen_actions.append(random.choice(list(action_gen)))
+                    actions = list(action_gen)
+                    chosen_actions.append(actions[rng.choice(len(actions))])
                 config[actionable] = chosen_actions
 
         return configs
@@ -141,6 +149,9 @@ class BruteForceSensorManager(SensorManager):
         return_reward: bool
             Whether to return the reward for chosen actions (default is False)
             When True, returns a tuple of 1d arrays: (dictionaries of chosen actions, rewards)
+        **kwargs : various, optional
+            Passed to the reward function, e.g. ``random_state`` (see :mod:`stonesoup.random`).
+
         Returns
         -------
         : list(dict) or (list(dict), :class:`numpy.ndarray`)
@@ -167,7 +178,7 @@ class BruteForceSensorManager(SensorManager):
         selected_configs = [None] * nchoose
         for config in configs:
             # calculate reward for dictionary of sensors: actions
-            reward = self.reward_function(config, tracks, timestamp)
+            reward = self.reward_function(config, tracks, timestamp, **kwargs)
             if reward > min(best_rewards):
                 selected_configs[np.argmin(best_rewards)] = config
                 best_rewards[np.argmin(best_rewards)] = reward
@@ -199,6 +210,8 @@ class GreedySensorManager(SensorManager):
             Time at which the actions are carried out until
         nchoose : int
             Number of actions from the set to choose (default is 1)
+        **kwargs : various, optional
+            Passed to the reward function, e.g. ``random_state`` (see :mod:`stonesoup.random`).
 
         Returns
         -------
@@ -218,7 +231,8 @@ class GreedySensorManager(SensorManager):
             selected_actions = [None] * nchoose
             for action in action_choices:
                 # calculate reward for each action
-                reward = self.reward_function({actionable: action}, tracks, timestamp)
+                reward = self.reward_function(
+                    {actionable: action}, tracks, timestamp, **kwargs)
                 if reward > min(best_rewards):
                     selected_actions[np.argmin(best_rewards)] = action
                     best_rewards[np.argmin(best_rewards)] = reward
