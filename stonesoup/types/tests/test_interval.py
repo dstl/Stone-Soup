@@ -225,6 +225,19 @@ def test_intervals_eq():
     assert A == Intervals([a, b])
     assert B == c
 
+    # One is a subset of the other
+    assert Intervals([a]) != A
+    assert A != Intervals([a])
+    assert Intervals([a]) != Intervals([a, b, Interval(4, 5)])
+
+    # No intervals
+    assert Intervals([]) == Intervals([])
+    assert Intervals([]) != A
+    assert A != Intervals([])
+    assert Intervals([]) != a
+    assert Intervals([]) != 'a string'
+    assert Intervals([]) != 5
+
 
 def test_intervals_and():
     with pytest.raises(ValueError, match="Can only intersect with Intervals types"):
