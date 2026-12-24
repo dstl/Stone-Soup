@@ -372,7 +372,8 @@ class Intervals(Type):
         if isinstance(other, Interval):
             other = Intervals(other)
 
-        return other <= self
+        # Not `other <= self`, as Python gives that back to this method when self is a subclass
+        return all(any(other_int <= interval for interval in self) for other_int in other)
 
     def __gt__(self, other):
         """Proper superset check"""
@@ -383,7 +384,7 @@ class Intervals(Type):
         if isinstance(other, Interval):
             other = Intervals(other)
 
-        return other < self
+        return all(any(other_int < interval for interval in self) for other_int in other)
 
     def copy(self):
         return Intervals(copy.copy(self.intervals))
