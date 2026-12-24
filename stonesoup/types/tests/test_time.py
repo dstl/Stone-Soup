@@ -2,6 +2,7 @@ import datetime
 
 import pytest
 
+from ..interval import Intervals
 from ..time import TimeRange, CompoundTimeRange
 
 
@@ -138,6 +139,25 @@ def test_equality(times):
     assert CompoundTimeRange() == CompoundTimeRange()
     assert ctest1 != CompoundTimeRange()
     assert CompoundTimeRange() != ctest1
+
+
+def test_superset(times):
+    ctr = CompoundTimeRange([TimeRange(times[0], times[3]), TimeRange(times[4], times[5])])
+    inside = TimeRange(times[1], times[2])
+    partly_outside = TimeRange(times[2], times[4])
+
+    assert ctr >= inside
+    assert ctr > inside
+    assert not ctr >= partly_outside
+    assert not ctr > partly_outside
+    assert ctr >= TimeRange(times[0], times[3])
+    assert not ctr > TimeRange(times[0], times[3])
+    assert Intervals(inside) <= ctr
+    assert Intervals(inside) < ctr
+    assert not Intervals(partly_outside) <= ctr
+    assert not Intervals(partly_outside) < ctr
+    assert ctr >= CompoundTimeRange([inside])
+    assert not ctr >= CompoundTimeRange([inside, partly_outside])
 
 
 def test_minus(times):
