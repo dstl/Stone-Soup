@@ -77,7 +77,7 @@ class _OpenSkyNetworkReader(Reader):
                 data = response.json()
 
                 states_and_metadata = []
-                for state in data['states']:
+                for state in data['states'] or []:  # `None` if there are no aircraft
                     if state[8]:  # On ground
                         continue
                     # Must have position (lon, lat, geo-alt)

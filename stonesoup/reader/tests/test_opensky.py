@@ -1,3 +1,6 @@
+import datetime
+from unittest.mock import patch
+
 import pytest
 
 pytest.importorskip('requests')
@@ -5,9 +8,8 @@ pytest.importorskip('requests')
 from ..opensky import (  # noqa: E402
     OpenSkyNetworkDetectionReader, OpenSkyNetworkGroundTruthReader)
 
-pytestmark = pytest.mark.remote_data
 
-
+@pytest.mark.remote_data
 @pytest.mark.parametrize(
     'reader_type',
     (OpenSkyNetworkDetectionReader, OpenSkyNetworkGroundTruthReader))
@@ -39,3 +41,14 @@ def test_opensky_reader(reader_type, bbox):
 
         if n > 3:
             break
+
+
+@pytest.mark.parametrize(
+    'reader_type',
+    (OpenSkyNetworkDetectionReader, OpenSkyNetworkGroundTruthReader))
+def test_opensky_no_aircraft(reader_type):
+    with patch('requests.Session.get') as get:
+        get.return_value.json.return_value = {'time': 1700000000, 'states': None}
+        time, states = next(iter(reader_type()))
+    assert time == datetime.datetime(2023, 11, 14, 22, 13, 20)
+    assert not states
